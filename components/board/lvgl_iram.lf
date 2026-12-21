@@ -1,0 +1,25 @@
+# Hot LVGL render code in IRAM (CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM=n).
+# FAST_MEM_USE_IRAM put every blend target in IRAM (~111 KB: A8, AL88, I1, L8, RGB888,
+# RGB565_SWAPPED, premultiplied ARGB... never used here). Only the paths this UI renders
+# with stay in IRAM: RGB565 screen/snapshot, ARGB8888 layers, masks (radius), text, fills.
+[mapping:board_lvgl_iram]
+archive: liblvgl__lvgl.a
+entries:
+    lv_draw_sw_blend (noflash)
+    # Per function: the I1 / RGB888 / AL88 image sources (~9 KB) stay in flash.
+    lv_draw_sw_blend_to_rgb565:lv_draw_sw_blend_color_to_rgb565 (noflash)
+    lv_draw_sw_blend_to_rgb565:lv_draw_sw_blend_image_to_rgb565 (noflash)
+    lv_draw_sw_blend_to_argb8888:lv_draw_sw_blend_color_to_argb8888 (noflash)
+    lv_draw_sw_blend_to_argb8888:lv_draw_sw_blend_image_to_argb8888 (noflash)
+    lv_draw_sw_blend_to_argb8888:lv_color_32_32_mix_semi_transparent_bg (noflash)
+    lv_draw_sw_mask (noflash)
+    lv_draw_sw_letter (noflash)
+    lv_draw_sw_grad (noflash)
+    lv_draw_sw_box_shadow (noflash)
+    lv_draw_label (noflash)
+    lv_draw_rect (noflash)
+    lv_draw_mask (noflash)
+    lv_color (noflash)
+    lv_color_op (noflash)
+    lv_math (noflash)
+    lv_string_clib (noflash)

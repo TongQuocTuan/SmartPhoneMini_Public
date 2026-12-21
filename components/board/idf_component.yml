@@ -1,0 +1,12 @@
+dependencies:
+  idf: ">=5.4"
+  espressif/esp_lcd_ili9341: "^2.0.0"
+  espressif/esp_lcd_touch_ft5x06: "^1.0.7"
+  # public: main.c dùng lvgl + lvgl_port_lock qua board.h
+  espressif/esp_lvgl_port:
+    version: "^2.4.0"
+    public: true
+  lvgl/lvgl:
+    version: "^9.2.0"
+    public: true
+  espressif/led_strip: "^3.0.0"

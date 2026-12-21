@@ -1,0 +1,24 @@
+# .bss cua main (bien tinh cua app/UI/dev, ~17 KB) sang PSRAM (CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY).
+# An toan vi main khong co ISR/IRAM_ATTR, khong co bo dem DMA tinh, khong co doi tuong FreeRTOS tinh;
+# moi truy cap chi tu task (bi treo khi cache tat luc ghi flash). .data (~200 B) van o RAM noi.
+[mapping:main_extram_bss]
+archive: libmain.a
+entries:
+    * (extram_bss)
+
+[mapping:j2me_port_iram]
+archive: libmain.a
+entries:
+    j2me_vm:p_fill_rect (noflash)
+
+# Wake word (esp-sr): .data cua dl_lib chi gom 2 bang sigmoid (5.9 KB, khong const, chi doc) -> flash rodata;
+# ma asm .iram1 cua dl_lib (~1.8 KB) -> flash. Chi dung trong task xz_mic (khong ISR, khong luc cache tat).
+[scheme:sr_to_flash]
+entries:
+    data -> flash_rodata
+    iram -> flash_text
+
+[mapping:sr_dl_lib]
+archive: libdl_lib.a
+entries:
+    * (sr_to_flash)

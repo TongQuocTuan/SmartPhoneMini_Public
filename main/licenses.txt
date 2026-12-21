@@ -1,0 +1,47 @@
+SMARTPHONEMINI firmware
+Copyright (c) 2026 Xuan.NHT
+
+THIRD-PARTY SOFTWARE NOTICES
+
+This firmware contains the third-party software below. Each part stays under its own license. Full texts: LICENSES.txt next to the firmware file, or THIRD_PARTY_NOTICES.txt in the public source.
+
+LVGL 9.6.1 - MIT License
+Copyright (c) 2025 LVGL Kft
+
+nano_j2me (modified build) - MIT License
+Copyright (c) 2026 lucinhu
+Copyright (c) 2026 nano_j2me contributors
+github.com/lucinhu/nano_j2me
+Modified build (ESP32-S3 port, memory and scheduler tuning). Built-in Latin font data: Liberation Mono 2.1.5, Copyright (c) 2010 Google Corporation, Copyright (c) 2012 Red Hat, Inc. - SIL Open Font License 1.1.
+
+ESP-IDF 5.4.1 - Apache License 2.0
+Copyright (c) Espressif Systems (Shanghai) Co., Ltd.
+Includes FreeRTOS (MIT), lwIP (BSD-3-Clause), Mbed TLS (Apache-2.0), newlib (BSD-style), wpa_supplicant (BSD-3-Clause), FatFs, SPIFFS and others.
+
+ESP-SR 2.4.7 (wake word models) - Espressif MIT License
+Copyright (c) 2018 Espressif Systems (Shanghai) PTE LTD
+Only for use with Espressif chips.
+
+esp_audio_codec 2.7.0 (Opus, MP3 ...) - Espressif Modified MIT License
+Copyright (c) 2025 Espressif Systems (Shanghai) Co., Ltd.
+Opus: Copyright (c) Xiph.Org Foundation, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo - BSD-3-Clause.
+
+esp_new_jpeg 0.6.1 - Espressif MIT License
+Copyright (c) 2024 Espressif Systems (Shanghai) Co., Ltd.
+
+esp_codec_dev 1.6.2, esp_lvgl_port 2.9.3, esp_lcd_ili9341 2.1.0, esp_lcd_touch 1.2.1, esp_lcd_touch_ft5x06 1.1.1, led_strip 3.1.1, esp-dsp 1.8.0 - Apache License 2.0
+Copyright (c) Espressif Systems (Shanghai) Co., Ltd.
+
+dl_fft 0.8.0 - MIT License
+Copyright (c) Espressif Systems (Shanghai) Co., Ltd.
+
+cJSON 1.7.19 - MIT License
+Copyright (c) 2009-2017 Dave Gamble and cJSON contributors
+
+TJpgDec R0.03 (modified) - TJpgDec license (BSD-style)
+Copyright (C) 2021 ChaN
+
+Montserrat font (UI text and Vietnamese glyphs) - SIL Open Font License 1.1
+Copyright 2011 The Montserrat Project Authors
+
+Online services used by the apps (not part of the firmware): Open-Meteo (weather, CC BY 4.0 data), ExchangeRate-API (currency), xiaozhi.me (assistant; account and activation code needed).
