@@ -1,38 +1,79 @@
 # SMARTPHONEMINI
 
-Copyright (c) 2026 Xuan.NHT. GPL-3.0 (xem `LICENSE`); phan mem ben thu ba: `THIRD_PARTY_NOTICES.txt`.
+**Tiếng Việt** · [English](#english)
 
-## Tieng Viet
+Hệ điều hành "điện thoại mini" cho ESP32-S3 (ESP-IDF + LVGL 9), chạy trên mạch **ES3C28P**
+(ESP32-S3 N16R8, màn ILI9341 240x320, cảm ứng FT6336, codec ES8311, khe thẻ nhớ).
 
-He dieu hanh "dien thoai mini" cho ESP32-S3 (ESP-IDF + LVGL 9): man khoa, trung tam dieu khien,
-man hinh chinh, Dong ho / Bao thuc, Lich, Ghi chu, Ve, May tinh, Thoi tiet, Tep, Don dep, Nhac,
-cac tro choi co san, chay game Java J2ME (.jar tu the nho), Tro ly (xiaozhi), YouTube (can may chu tren PC).
+**Nạp firmware ngay trên trình duyệt, không cần cài gì:** https://xuandz231.github.io/smartphonemini-flasher/
 
-**Bo mach:** ES3C28P (ESP32-S3 N16R8, man ILI9341 240x320, cam ung FT6336, codec ES8311, khe the nho).
+## Công khai những gì
 
-**Build va nap** (ESP-IDF 5.4.x):
+| Phần | Trạng thái | Giấy phép |
+|---|---|---|
+| Giao diện, hệ thống và các app của **bản rút gọn**: đồng hồ/báo thức, lịch, ghi chú, vẽ, máy tính, thời tiết, tệp, dọn dẹp, nhạc, game có sẵn, trợ lý giọng nói (xiaozhi), YouTube + máy chủ trên PC | **Mã nguồn công khai** (repo này) | GPL-3.0 |
+| Bộ chạy game Java J2ME (`components/nano_j2me`) | Chỉ có thư viện build sẵn (`.a`) | Xem mục Giấy phép |
+| **Bản đầy đủ**: game 3D, Bản đồ, TikTok, Gemini, phát video từ thẻ nhớ, truyền file, sao lưu, gõ phím từ PC | **Không công khai mã nguồn**, chỉ phát hành firmware qua trang nạp | Bảo lưu mọi quyền |
+
+Những phần không có trong repo này là tác giả chủ ý giữ lại và **sẽ không mở mã nguồn**.
+Mong mọi người thông cảm và không yêu cầu thêm.
+
+## Giấy phép
+
+- **Mã nguồn trong repo:** GPL-3.0 (`LICENSE`). Bạn được dùng, sửa và chia sẻ. Nếu phát hành bản đã sửa
+  (kể cả chỉ phát hành file firmware) thì phải công khai mã nguồn của bản đó theo GPL-3.0 và giữ tên tác giả.
+- **`libnano_j2me.a`:** bản build đã sửa đổi từ [nano_j2me](https://github.com/lucinhu/nano_j2me)
+  (MIT, © lucinhu). Được dùng và phân phối lại nguyên vẹn cùng dự án này; mã nguồn phần sửa đổi không công khai.
+  Ngoại lệ GPL cho phép liên kết với thư viện này: `LICENSE-EXCEPTION.txt`.
+- **Firmware bản đầy đủ:** miễn phí nạp để dùng cá nhân. Không được bán, đăng lại ở nơi khác,
+  hay dịch ngược khi chưa được tác giả cho phép.
+- **Thư viện bên thứ ba** giữ giấy phép riêng: `THIRD_PARTY_NOTICES.txt`.
+
+## Build và nạp (ESP-IDF 5.4.x)
 
 ```
-idf.py set-target esp32s3      # chi lan dau
+idf.py set-target esp32s3      # chỉ lần đầu
 idf.py build
-idf.py -p COM6 flash monitor   # doi COM6 thanh cong cua ban
+idf.py -p COM6 flash monitor   # đổi COM6 thành cổng của bạn
 ```
 
-Game J2ME: chep file .jar vao the nho, mo app Tep va bam vao file de cai.
+- **Game J2ME:** chép file `.jar` vào thẻ nhớ, mở app Tệp và bấm vào file để cài.
+- **YouTube:** trên máy tính Windows, bấm đúp `YouTubeServer/START.bat` (tự cài Python, yt-dlp, ffmpeg)
+  và giữ cửa sổ mở. Điện thoại cùng mạng Wi-Fi sẽ tự tìm thấy máy tính.
 
-YouTube: tren may tinh (Windows) bam dup `YouTubeServer/START.bat` (tu cai Python, yt-dlp, ffmpeg),
-giu cua so mo; dien thoai cung mang Wi-Fi se tu tim thay may tinh.
-Thu vien J2ME (`components/nano_j2me`) la ban build san (.a) tu nano_j2me (MIT) da sua doi.
+Copyright (c) 2026 Xuan.NHT
+
+---
 
 ## English
 
-A "mini phone" OS for the ESP32-S3 (ESP-IDF + LVGL 9): lock screen, control center, home screen,
-clock/alarm, calendar, notes, sketch, calculator, weather, files, cleaner, music, built-in games,
-a J2ME runner (.jar from the SD card), an assistant (xiaozhi) and YouTube (needs a PC server).
+A "mini phone" OS for the ESP32-S3 (ESP-IDF + LVGL 9) on the **ES3C28P** board
+(ESP32-S3 N16R8, ILI9341 240x320, FT6336 touch, ES8311 codec, SD slot).
 
-**Board:** ES3C28P (ESP32-S3 N16R8, ILI9341 240x320, FT6336 touch, ES8311 codec, SD slot).
+**Flash it from your browser, nothing to install:** https://xuandz231.github.io/smartphonemini-flasher/
 
-**Build and flash** (ESP-IDF 5.4.x):
+### What is open and what is not
+
+| Part | Status | License |
+|---|---|---|
+| UI, system and the **Lite** apps: clock/alarm, calendar, notes, sketch, calculator, weather, files, cleaner, music, built-in games, voice assistant (xiaozhi), YouTube + PC server | **Open source** (this repo) | GPL-3.0 |
+| J2ME game runner (`components/nano_j2me`) | Prebuilt library (`.a`) only | See License |
+| **Full** edition: 3D game, Maps, TikTok, Gemini, SD video player, file transfer, backup, PC keyboard | **Closed source**, firmware only via the flasher page | All rights reserved |
+
+Anything not in this repo is kept private on purpose and **will not be open-sourced**. Please don't ask.
+
+### License
+
+- **Source in this repo:** GPL-3.0 (`LICENSE`). Use, modify and share it. If you distribute a modified
+  version (even as firmware only), you must publish its source under GPL-3.0 and keep the author credit.
+- **`libnano_j2me.a`:** a modified build of [nano_j2me](https://github.com/lucinhu/nano_j2me)
+  (MIT, © lucinhu). You may use and redistribute it unmodified with this project; the source of the
+  modifications is not published. GPL linking exception: `LICENSE-EXCEPTION.txt`.
+- **Full edition firmware:** free to flash for personal use. Do not sell it, re-host it elsewhere or
+  reverse-engineer it without the author's permission.
+- **Third-party libraries** keep their own licenses: `THIRD_PARTY_NOTICES.txt`.
+
+### Build and flash (ESP-IDF 5.4.x)
 
 ```
 idf.py set-target esp32s3      # first time only
@@ -40,8 +81,8 @@ idf.py build
 idf.py -p COM6 flash monitor   # use your serial port
 ```
 
-J2ME games: copy a .jar to the SD card, open Files and tap it to install.
+- **J2ME games:** copy a `.jar` to the SD card, open Files and tap it to install.
+- **YouTube:** on a Windows PC double-click `YouTubeServer/START.bat` (installs Python, yt-dlp, ffmpeg)
+  and keep it open; the phone finds the PC on the same Wi-Fi.
 
-YouTube: on a Windows PC double-click `YouTubeServer/START.bat` (installs Python, yt-dlp, ffmpeg)
-and keep it open; the phone finds the PC on the same Wi-Fi.
-`components/nano_j2me` is a prebuilt (.a) modified build of nano_j2me (MIT).
+Copyright (c) 2026 Xuan.NHT

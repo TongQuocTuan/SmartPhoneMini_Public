@@ -1,0 +1,14 @@
+SMARTPHONEMINI - Copyright (C) 2026 Xuan.NHT
+
+The source code in this repository is licensed under the GNU General Public License version 3
+(see LICENSE).
+
+Additional permission under GNU GPL version 3 section 7:
+
+If you modify this program, or any covered work, by linking or combining it with the prebuilt
+library components/nano_j2me/lib/libnano_j2me.a (a modified build of nano_j2me, MIT License),
+the licensors of this program grant you additional permission to convey the resulting work.
+This permission covers the unmodified library as distributed in this repository only; it does not
+grant access to, or any license for, the source code of the modifications.
+
+Third-party components keep their own licenses (THIRD_PARTY_NOTICES.txt).
