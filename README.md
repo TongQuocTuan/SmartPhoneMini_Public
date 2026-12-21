@@ -20,6 +20,26 @@ Hệ điều hành "điện thoại mini" cho ESP32-S3 (ESP-IDF + LVGL 9), chạ
 Những phần không có trong repo này là tác giả chủ ý giữ lại và **sẽ không mở mã nguồn**.
 Mong mọi người thông cảm và không yêu cầu thêm.
 
+## Phiên bản hiện tại
+
+| Bản | Phiên bản | Ghi chú |
+|---|---|---|
+| Rút gọn | 1.0.1 | Ổn định cho các app trong bảng trên |
+| Đầy đủ | 1.0.1 | Bản đầu tiên, sẽ **cập nhật dần** |
+
+Tình trạng của bản đầy đủ 1.0.1:
+
+- **Bản đồ** dùng OpenStreetMap và **cần mạng**. Những khu đã xem được lưu vào thẻ nhớ nên xem lại được khi offline.
+  Chưa có tải trước bản đồ cả vùng, và bộ nhớ đệm bản đồ chưa có giới hạn dung lượng.
+- **Tìm địa điểm và chỉ đường** dùng máy chủ công cộng miễn phí (Nominatim, Valhalla), nên luôn cần mạng và
+  có thể chậm khi máy chủ đông.
+- **Gemini:** mỗi người tự lấy khoá API miễn phí rồi nhập qua *Cài đặt > Cấu hình qua web*.
+- **YouTube / TikTok** cần máy chủ chạy trên máy tính, cùng mạng Wi-Fi.
+- **Video** chỉ phát `.avi` (MJPEG, tối đa 320x240). Chưa có công cụ chuyển đổi kèm theo.
+
+Sẽ cập nhật dần: giới hạn và dọn bộ nhớ đệm bản đồ, bản đồ offline cho cả vùng, công cụ chuyển video,
+và các sửa lỗi khác. Bản mới sẽ xuất hiện trên trang nạp.
+
 ## Giấy phép
 
 - **Mã nguồn trong repo:** GPL-3.0 (`LICENSE`). Bạn được dùng, sửa và chia sẻ. Nếu phát hành bản đã sửa
@@ -65,6 +85,25 @@ A "mini phone" OS for the ESP32-S3 (ESP-IDF + LVGL 9) on the **ES3C28P** board
 | **Full** edition: 3D game, Maps, TikTok, Gemini, SD video player, file transfer, backup, PC keyboard | **Closed source**, firmware only via the flasher page | All rights reserved |
 
 Anything not in this repo is kept private on purpose and **will not be open-sourced**. Please don't ask.
+
+### Current versions
+
+| Edition | Version | Notes |
+|---|---|---|
+| Lite | 1.0.1 | Stable for the apps listed above |
+| Full | 1.0.1 | First release, **updated over time** |
+
+Full 1.0.1 status:
+
+- **Maps** use OpenStreetMap and **need a connection**. Areas you have viewed are cached on the SD card and work offline.
+  There is no whole-region download yet, and the tile cache has no size limit yet.
+- **Search and directions** use free public servers (Nominatim, Valhalla), so they always need a connection and can be slow when busy.
+- **Gemini:** bring your own free API key and enter it in *Settings > Web configuration*.
+- **YouTube / TikTok** need the PC server on the same Wi-Fi.
+- **Video** plays `.avi` (MJPEG, up to 320x240) only. There is no bundled converter yet.
+
+Planned: tile cache limit and cleanup, offline maps for a whole region, a video converter, and bug fixes.
+New builds appear on the flasher page.
 
 ### License
 
