@@ -32,8 +32,16 @@ Mỗi lần chỉ chạy một app. Thoát app là máy giải phóng toàn bộ
 
 ## 3. Thẻ nhớ
 
-Thẻ nhớ **không bắt buộc**, nhưng nên có. Định dạng thẻ **FAT32**. Máy tự tạo các thư mục cần thiết,
-bạn **không phải chép sẵn gì cả**. Muốn dùng app nào thì chép nội dung của bạn vào đúng thư mục:
+**Nên có thẻ nhớ microSD, định dạng FAT32.** Thẻ cần cho: cài game Java `.jar`, nghe nhạc, xem ảnh và video,
+lưu bản đồ đã tải, ảnh chụp màn hình.
+
+**Không có thẻ** thì máy vẫn chạy bình thường: giao diện, đồng hồ, báo thức, lịch, máy tính, thời tiết,
+YouTube, trợ lý, game có sẵn. Ghi chú và bản vẽ được lưu tạm vào bộ nhớ trong của máy, nhưng dung lượng ít.
+Khi bạn cắm thẻ vào, máy **tự chuyển** chúng lên thẻ. Không có thẻ thì không cài được game Java,
+vì không có chỗ chép file `.jar` vào.
+
+Máy tự tạo các thư mục cần thiết, bạn **không phải chép sẵn gì cả**. Muốn dùng app nào thì chép nội dung
+của bạn vào đúng thư mục:
 
 | Thư mục | Dùng cho | Định dạng |
 |---|---|---|
@@ -101,7 +109,10 @@ Bản đồ © những người đóng góp OpenStreetMap.
 
 ### TikTok
 
-Cũng cần máy chủ chạy trên máy tính như YouTube.
+1. Trên máy tính, bấm đúp `YouTubeServer/TIKTOK.bat` thay cho `START.bat`. Chỉ chạy một trong hai file; `TIKTOK.bat` phục vụ cả YouTube.
+2. Lần đầu, file này tự cài thêm trình duyệt Chromium (khoảng 150 MB) rồi mở trang TikTok. Hãy **đăng nhập TikTok** trong cửa sổ đó.
+   Thông tin đăng nhập chỉ nằm trên máy tính của bạn (thư mục `tiktok_profile`), không gửi đi đâu cả.
+3. Giữ cửa sổ mở, rồi mở app **TikTok** trên điện thoại (cùng mạng Wi-Fi).
 
 ## 8. Lỗi thường gặp
 
@@ -115,10 +126,10 @@ Cũng cần máy chủ chạy trên máy tính như YouTube.
 # User guide (English, short)
 
 1. **Flash:** open https://xuandz231.github.io/smartphonemini-flasher/ in Chrome or Edge, plug in the board, pick a version and press the button.
-2. **SD card:** optional, FAT32, nothing to pre-install.
+2. **SD card (FAT32):** needed for `.jar` games, music, photos, video, maps and screenshots. Without one the phone still works; notes and sketches stay in internal storage and move to the card when you insert one. Nothing to pre-install.
    - Put music in `Music/`, pictures in `Pictures/`, and `.avi` MJPEG ≤320x240 videos in `Video/` (Full edition).
    - Copy `.jar` games anywhere and install them from the Files app.
-3. **YouTube:** run `YouTubeServer/START.bat` on a Windows PC on the same Wi-Fi.
+3. **YouTube / TikTok:** run `YouTubeServer/START.bat` (or `TIKTOK.bat` for TikTok, Full edition) on a Windows PC on the same Wi-Fi.
 4. **Assistant:** open it, enter the 6-digit code at xiaozhi.me. Hold the round button to talk, or say "Hi ESP" or "Alexa" while the app is open.
 5. **Full edition, Settings > Web configuration:** open the shown address, enter the PIN, then set your Gemini API key and the map's default location.
 6. **Wi-Fi:** 2.4 GHz only.

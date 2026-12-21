@@ -5,6 +5,8 @@ The phone finds this PC with a UDP broadcast (port 8766), then uses HTTP on 8765
   /api/feed?tab=home|music|news   /api/search?q=...   -> JSON list
   /thumb/<id>.jpg                                      -> 128x72 baseline JPEG
   /play/<id>?t=<sec>                                   -> YTS1 stream (see ytframe.py)
+With --tiktok (TIKTOK.bat) also the TikTok For You feed (tiktok.py):
+  /tt/status   /tt/feed?after=<id>   /tt/play/<id>?t=<sec> (YTS1 240x320)   POST /tt/like/<id>?on=1|0
 """
 import os
 import json
@@ -23,6 +25,8 @@ import ytframe
 HTTP_PORT = 8765
 UDP_PORT = 8766
 W, H, FPS = 320, 180, 25
+TT_W, TT_H = 240, 320
+TIKTOK = None          # tiktok.TikTok when started with --tiktok
 RATE, CH = 44100, 2
 LIST_N = 20
 # Tab = trang ket qua tim kiem YouTube co loc (sp): CAMSAggD = nhieu luot xem nhat tuan nay,
@@ -98,6 +102,7 @@ def resolve(vid, client=None):
 
 
 FIT_VF = f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,fps={FPS}"
+FILL_VF = f"scale={TT_W}:{TT_H}:force_original_aspect_ratio=increase,crop={TT_W}:{TT_H},fps={FPS}"
 
 
 def start_ffmpeg(v, a, hdr, t, vf=FIT_VF):
@@ -192,6 +197,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_body(404, "text/plain", b"no thumb")
             elif u.path.startswith("/play/"):
                 self.play(u.path[6:], float(q.get("t", ["0"])[0] or 0))
+            elif u.path.startswith("/tt/"):
+                self.tiktok_get(u.path, q)
             elif u.path == "/":
                 self.send_body(200, "text/plain", b"YouTubeServer OK")
             else:
@@ -212,9 +219,61 @@ class Handler(BaseHTTPRequestHandler):
         if n:
             self.rfile.read(n)
         try:
-            self.send_body(404, "text/plain", b"not found")
+            if TIKTOK and u.path.startswith("/tt/like/"):
+                vid = u.path[9:]
+                on = q.get("on", ["1"])[0] == "1"
+                log("tt like", vid, on)
+                self.send_json(TIKTOK.like(vid, on))
+            elif TIKTOK and u.path.startswith("/tt/comment/"):
+                vid = u.path[12:]
+                text = q.get("text", [""])[0].strip()[:150]
+                log("tt comment", vid, len(text), "chars")
+                self.send_json(TIKTOK.comment(vid, text) if text else {"ok": False})
+            else:
+                self.send_body(404, "text/plain", b"not found")
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
+
+    def tiktok_get(self, path, q):
+        if not TIKTOK:
+            self.send_body(404, "text/plain", b"start TIKTOK.bat")
+        elif path == "/tt/status":
+            self.send_json(TIKTOK.status())
+        elif path == "/tt/feed":
+            tab = q.get("tab", ["fyp"])[0]
+            self.send_json(TIKTOK.feed_after(q.get("after", [""])[0], tab if tab in ("fyp", "following", "profile") else "fyp"))
+        elif path == "/tt/profile":
+            self.send_json(TIKTOK.profile())
+        elif path.startswith("/tt/cover/") and path.endswith(".jpg"):
+            jpg = TIKTOK.cover(path[10:-4])
+            if jpg:
+                self.send_body(200, "image/jpeg", jpg)
+            else:
+                self.send_body(404, "text/plain", b"no cover")
+        elif path.startswith("/tt/comments/"):
+            self.send_json(TIKTOK.comments(path[13:], int(q.get("cursor", ["0"])[0] or 0)))
+        elif path.startswith("/tt/play/"):
+            vid = path[9:]
+            t = float(q.get("t", ["0"])[0] or 0)
+            f = TIKTOK.file(vid, q.get("u", [""])[0] or None)
+            if not f:
+                log("tt play", vid, "not available")
+                self.send_body(404, "text/plain", b"no video")
+                return
+            it = TIKTOK.item(vid) or {}
+            dur = float(it.get("dur") or 0)
+            tt = max(0.0, min(t, max(0.0, dur - 1)))
+            log("tt play", vid, f"from {tt:.0f}s")
+            p, _ = start_ffmpeg(f, None, {}, tt, FILL_VF)
+            recs = ytframe.avi_records(p.stdout)
+            first = next(recs, None)
+            if first is None:
+                p.kill()
+                p.wait()
+                raise RuntimeError("ffmpeg could not read the TikTok video")
+            self.stream(vid, p, recs, first, TT_W, TT_H, dur, tt)
+        else:
+            self.send_body(404, "text/plain", b"not found")
 
     def play(self, vid, t):
         log("play", vid, f"from {t:.0f}s")
@@ -266,15 +325,21 @@ def local_ip():
 
 
 def main():
+    global TIKTOK
     if not FFMPEG:
         print("ffmpeg not found")
         sys.exit(1)
     threading.Thread(target=udp_responder, daemon=True).start()
+    if "--tiktok" in sys.argv:
+        import tiktok
+        TIKTOK = tiktok.TikTok(os.path.dirname(os.path.abspath(__file__))).start()
     srv = ThreadingHTTPServer(("", HTTP_PORT), Handler)
     srv.daemon_threads = True
     print("=" * 60)
     print(f" YouTubeServer is running on {local_ip()}:{HTTP_PORT}")
     print(" Open the YouTube app on the phone (same Wi-Fi).")
+    if TIKTOK:
+        print(" TikTok: log in once in the browser window, then open the TikTok app.")
     print(" Keep this window open. Close it to stop.")
     print("=" * 60, flush=True)
     srv.serve_forever()

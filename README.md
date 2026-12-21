@@ -23,17 +23,22 @@ Tình trạng của bản đầy đủ 1.0.1:
 - **Tìm địa điểm và chỉ đường** dùng máy chủ công cộng miễn phí (Nominatim, Valhalla), nên luôn cần mạng và
   có thể chậm khi máy chủ đông.
 - **Gemini:** mỗi người tự lấy khoá API miễn phí rồi nhập qua *Cài đặt > Cấu hình qua web*.
-- **YouTube / TikTok** cần máy chủ chạy trên máy tính, cùng mạng Wi-Fi.
+- **YouTube / TikTok** cần máy chủ chạy trên máy tính, cùng mạng Wi-Fi (`YouTubeServer/START.bat` hoặc `TIKTOK.bat`).
 - **Video** chỉ phát `.avi` (MJPEG, tối đa 320x240). Chưa có công cụ chuyển đổi kèm theo.
 
 Sẽ cập nhật dần: giới hạn và dọn bộ nhớ đệm bản đồ, bản đồ offline cho cả vùng, công cụ chuyển video,
 và các sửa lỗi khác. Bản mới sẽ xuất hiện trên trang nạp.
 
+**Cần thẻ nhớ (microSD, FAT32)** để cài game Java `.jar`, nghe nhạc, xem ảnh và video, lưu bản đồ và ảnh chụp màn hình.
+Không có thẻ thì máy vẫn chạy bình thường: giao diện, đồng hồ, lịch, máy tính, thời tiết, YouTube, trợ lý, game có sẵn.
+Ghi chú và bản vẽ được lưu tạm vào bộ nhớ trong (dung lượng ít), khi cắm thẻ máy tự chuyển lên thẻ.
+Chi tiết: [docs/HUONG_DAN.md](docs/HUONG_DAN.md).
+
 ## Công khai những gì
 
 | Phần | Trạng thái | Giấy phép |
 |---|---|---|
-| Giao diện, hệ thống và các app của **bản rút gọn**: đồng hồ/báo thức, lịch, ghi chú, vẽ, máy tính, thời tiết, tệp, dọn dẹp, nhạc, game có sẵn, trợ lý giọng nói (xiaozhi), YouTube + máy chủ trên PC | **Mã nguồn công khai** (repo này) | GPL-3.0 |
+| Giao diện, hệ thống và các app của **bản rút gọn**: đồng hồ/báo thức, lịch, ghi chú, vẽ, máy tính, thời tiết, tệp, dọn dẹp, nhạc, game có sẵn, trợ lý giọng nói (xiaozhi), YouTube + máy chủ YouTube/TikTok trên PC | **Mã nguồn công khai** (repo này) | GPL-3.0 |
 | Bộ chạy game Java J2ME (`components/nano_j2me`) | Chỉ có thư viện build sẵn (`.a`) | Xem mục Giấy phép |
 | **Bản đầy đủ**: game 3D, Bản đồ, TikTok, Gemini, phát video từ thẻ nhớ, truyền file, sao lưu, gõ phím từ PC | **Không công khai mã nguồn**, chỉ phát hành firmware qua trang nạp | Bảo lưu mọi quyền |
 
@@ -60,6 +65,7 @@ idf.py -p COM6 flash monitor   # đổi COM6 thành cổng của bạn
 ```
 
 - **Game J2ME:** chép file `.jar` vào thẻ nhớ, mở app Tệp và bấm vào file để cài.
+- **TikTok** *(app chỉ có ở bản đầy đủ)*: bấm đúp `YouTubeServer/TIKTOK.bat` thay cho `START.bat`, lần đầu đăng nhập TikTok trong cửa sổ trình duyệt mở ra.
 - **YouTube:** trên máy tính Windows, bấm đúp `YouTubeServer/START.bat` (tự cài Python, yt-dlp, ffmpeg)
   và giữ cửa sổ mở. Điện thoại cùng mạng Wi-Fi sẽ tự tìm thấy máy tính.
 
@@ -89,17 +95,21 @@ Full 1.0.1 status:
   There is no whole-region download yet, and the tile cache has no size limit yet.
 - **Search and directions** use free public servers (Nominatim, Valhalla), so they always need a connection and can be slow when busy.
 - **Gemini:** bring your own free API key and enter it in *Settings > Web configuration*.
-- **YouTube / TikTok** need the PC server on the same Wi-Fi.
+- **YouTube / TikTok** need the PC server on the same Wi-Fi (`YouTubeServer/START.bat` or `TIKTOK.bat`).
 - **Video** plays `.avi` (MJPEG, up to 320x240) only. There is no bundled converter yet.
 
 Planned: tile cache limit and cleanup, offline maps for a whole region, a video converter, and bug fixes.
 New builds appear on the flasher page.
 
+**An SD card (microSD, FAT32) is needed** to install `.jar` games, play music, photos and videos, and store maps and screenshots.
+Without a card the phone still works: UI, clock, calendar, calculator, weather, YouTube, assistant, built-in games.
+Notes and sketches are kept in internal storage (small) and move to the card automatically once one is inserted.
+
 ### What is open and what is not
 
 | Part | Status | License |
 |---|---|---|
-| UI, system and the **Lite** apps: clock/alarm, calendar, notes, sketch, calculator, weather, files, cleaner, music, built-in games, voice assistant (xiaozhi), YouTube + PC server | **Open source** (this repo) | GPL-3.0 |
+| UI, system and the **Lite** apps: clock/alarm, calendar, notes, sketch, calculator, weather, files, cleaner, music, built-in games, voice assistant (xiaozhi), YouTube + YouTube/TikTok PC server | **Open source** (this repo) | GPL-3.0 |
 | J2ME game runner (`components/nano_j2me`) | Prebuilt library (`.a`) only | See License |
 | **Full** edition: 3D game, Maps, TikTok, Gemini, SD video player, file transfer, backup, PC keyboard | **Closed source**, firmware only via the flasher page | All rights reserved |
 
@@ -125,6 +135,7 @@ idf.py -p COM6 flash monitor   # use your serial port
 ```
 
 - **J2ME games:** copy a `.jar` to the SD card, open Files and tap it to install.
+- **TikTok** *(app in the Full edition only)*: double-click `YouTubeServer/TIKTOK.bat` instead of `START.bat` and log in to TikTok in the browser window it opens the first time.
 - **YouTube:** on a Windows PC double-click `YouTubeServer/START.bat` (installs Python, yt-dlp, ffmpeg)
   and keep it open; the phone finds the PC on the same Wi-Fi.
 
