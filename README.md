@@ -7,6 +7,8 @@ Hệ điều hành "điện thoại mini" cho ESP32-S3 (ESP-IDF + LVGL 9), chạ
 
 **Nạp firmware ngay trên trình duyệt, không cần cài gì:** https://xuandz231.github.io/smartphonemini-flasher/
 
+**Hướng dẫn sử dụng:** [docs/HUONG_DAN.md](docs/HUONG_DAN.md)
+
 ## Công khai những gì
 
 | Phần | Trạng thái | Giấy phép |
@@ -51,6 +53,8 @@ A "mini phone" OS for the ESP32-S3 (ESP-IDF + LVGL 9) on the **ES3C28P** board
 (ESP32-S3 N16R8, ILI9341 240x320, FT6336 touch, ES8311 codec, SD slot).
 
 **Flash it from your browser, nothing to install:** https://xuandz231.github.io/smartphonemini-flasher/
+
+**User guide:** [docs/HUONG_DAN.md](docs/HUONG_DAN.md#user-guide-english-short)
 
 ### What is open and what is not
 
