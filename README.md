@@ -9,22 +9,11 @@ Hệ điều hành "điện thoại mini" cho ESP32-S3 (ESP-IDF + LVGL 9), chạ
 
 **Hướng dẫn sử dụng:** [docs/HUONG_DAN.md](docs/HUONG_DAN.md)
 
-## Công khai những gì
-
-| Phần | Trạng thái | Giấy phép |
-|---|---|---|
-| Giao diện, hệ thống và các app của **bản rút gọn**: đồng hồ/báo thức, lịch, ghi chú, vẽ, máy tính, thời tiết, tệp, dọn dẹp, nhạc, game có sẵn, trợ lý giọng nói (xiaozhi), YouTube + máy chủ trên PC | **Mã nguồn công khai** (repo này) | GPL-3.0 |
-| Bộ chạy game Java J2ME (`components/nano_j2me`) | Chỉ có thư viện build sẵn (`.a`) | Xem mục Giấy phép |
-| **Bản đầy đủ**: game 3D, Bản đồ, TikTok, Gemini, phát video từ thẻ nhớ, truyền file, sao lưu, gõ phím từ PC | **Không công khai mã nguồn**, chỉ phát hành firmware qua trang nạp | Bảo lưu mọi quyền |
-
-Những phần không có trong repo này là tác giả chủ ý giữ lại và **sẽ không mở mã nguồn**.
-Mong mọi người thông cảm và không yêu cầu thêm.
-
 ## Phiên bản hiện tại
 
 | Bản | Phiên bản | Ghi chú |
 |---|---|---|
-| Rút gọn | 1.0.1 | Ổn định cho các app trong bảng trên |
+| Rút gọn | 1.0.1 | Ổn định, mã nguồn mở (xem bảng bên dưới) |
 | Đầy đủ | 1.0.1 | Bản đầu tiên, sẽ **cập nhật dần** |
 
 Tình trạng của bản đầy đủ 1.0.1:
@@ -39,6 +28,17 @@ Tình trạng của bản đầy đủ 1.0.1:
 
 Sẽ cập nhật dần: giới hạn và dọn bộ nhớ đệm bản đồ, bản đồ offline cho cả vùng, công cụ chuyển video,
 và các sửa lỗi khác. Bản mới sẽ xuất hiện trên trang nạp.
+
+## Công khai những gì
+
+| Phần | Trạng thái | Giấy phép |
+|---|---|---|
+| Giao diện, hệ thống và các app của **bản rút gọn**: đồng hồ/báo thức, lịch, ghi chú, vẽ, máy tính, thời tiết, tệp, dọn dẹp, nhạc, game có sẵn, trợ lý giọng nói (xiaozhi), YouTube + máy chủ trên PC | **Mã nguồn công khai** (repo này) | GPL-3.0 |
+| Bộ chạy game Java J2ME (`components/nano_j2me`) | Chỉ có thư viện build sẵn (`.a`) | Xem mục Giấy phép |
+| **Bản đầy đủ**: game 3D, Bản đồ, TikTok, Gemini, phát video từ thẻ nhớ, truyền file, sao lưu, gõ phím từ PC | **Không công khai mã nguồn**, chỉ phát hành firmware qua trang nạp | Bảo lưu mọi quyền |
+
+Những phần không có trong repo này là tác giả chủ ý giữ lại và **sẽ không mở mã nguồn**.
+Mong mọi người thông cảm và không yêu cầu thêm.
 
 ## Giấy phép
 
@@ -76,21 +76,11 @@ A "mini phone" OS for the ESP32-S3 (ESP-IDF + LVGL 9) on the **ES3C28P** board
 
 **User guide:** [docs/HUONG_DAN.md](docs/HUONG_DAN.md#user-guide-english-short)
 
-### What is open and what is not
-
-| Part | Status | License |
-|---|---|---|
-| UI, system and the **Lite** apps: clock/alarm, calendar, notes, sketch, calculator, weather, files, cleaner, music, built-in games, voice assistant (xiaozhi), YouTube + PC server | **Open source** (this repo) | GPL-3.0 |
-| J2ME game runner (`components/nano_j2me`) | Prebuilt library (`.a`) only | See License |
-| **Full** edition: 3D game, Maps, TikTok, Gemini, SD video player, file transfer, backup, PC keyboard | **Closed source**, firmware only via the flasher page | All rights reserved |
-
-Anything not in this repo is kept private on purpose and **will not be open-sourced**. Please don't ask.
-
 ### Current versions
 
 | Edition | Version | Notes |
 |---|---|---|
-| Lite | 1.0.1 | Stable for the apps listed above |
+| Lite | 1.0.1 | Stable, open source (see the table below) |
 | Full | 1.0.1 | First release, **updated over time** |
 
 Full 1.0.1 status:
@@ -104,6 +94,16 @@ Full 1.0.1 status:
 
 Planned: tile cache limit and cleanup, offline maps for a whole region, a video converter, and bug fixes.
 New builds appear on the flasher page.
+
+### What is open and what is not
+
+| Part | Status | License |
+|---|---|---|
+| UI, system and the **Lite** apps: clock/alarm, calendar, notes, sketch, calculator, weather, files, cleaner, music, built-in games, voice assistant (xiaozhi), YouTube + PC server | **Open source** (this repo) | GPL-3.0 |
+| J2ME game runner (`components/nano_j2me`) | Prebuilt library (`.a`) only | See License |
+| **Full** edition: 3D game, Maps, TikTok, Gemini, SD video player, file transfer, backup, PC keyboard | **Closed source**, firmware only via the flasher page | All rights reserved |
+
+Anything not in this repo is kept private on purpose and **will not be open-sourced**. Please don't ask.
 
 ### License
 
