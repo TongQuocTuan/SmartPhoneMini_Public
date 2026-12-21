@@ -3,7 +3,7 @@
 **Tiếng Việt** · [English](#english)
 
 > [!NOTE]
-> **Dự án đang ở giai đoạn thử nghiệm, chưa phải sản phẩm thương mại.** Các tính năng như chơi game,
+> **Dự án đang ở giai đoạn thử nghiệm (mới phát triển khoảng 1 tuần), chưa phải sản phẩm thương mại.** Các tính năng như chơi game,
 > xem video, bản đồ và trợ lý có thể còn giật lag hoặc chưa được như bạn kỳ vọng. Mình sẽ cập nhật dần,
 > bạn hãy theo dõi các bản mới để có trải nghiệm hoàn thiện nhất. Cảm ơn các bạn đã ủng hộ!
 
@@ -81,7 +81,7 @@ Copyright (c) 2026 Xuan.NHT
 ## English
 
 > [!NOTE]
-> **This is an experimental hobby project, not a commercial product.** Games, video, maps and the assistant
+> **This is an experimental hobby project (about one week of development so far), not a commercial product.** Games, video, maps and the assistant
 > may stutter or fall short of your expectations. It is updated over time, so watch for new versions.
 > Thank you for your support!
 
