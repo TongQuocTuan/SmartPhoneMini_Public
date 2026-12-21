@@ -2,6 +2,11 @@
 
 **Tiếng Việt** · [English](#english)
 
+> [!NOTE]
+> **Dự án đang ở giai đoạn thử nghiệm, chưa phải sản phẩm thương mại.** Các tính năng như chơi game,
+> xem video, bản đồ và trợ lý có thể còn giật lag hoặc chưa được như bạn kỳ vọng. Mình sẽ cập nhật dần,
+> bạn hãy theo dõi các bản mới để có trải nghiệm hoàn thiện nhất. Cảm ơn các bạn đã ủng hộ!
+
 Hệ điều hành "điện thoại mini" cho ESP32-S3 (ESP-IDF + LVGL 9), chạy trên mạch **ES3C28P**
 (ESP32-S3 N16R8, màn ILI9341 240x320, cảm ứng FT6336, codec ES8311, khe thẻ nhớ).
 
@@ -74,6 +79,11 @@ Copyright (c) 2026 Xuan.NHT
 ---
 
 ## English
+
+> [!NOTE]
+> **This is an experimental hobby project, not a commercial product.** Games, video, maps and the assistant
+> may stutter or fall short of your expectations. It is updated over time, so watch for new versions.
+> Thank you for your support!
 
 A "mini phone" OS for the ESP32-S3 (ESP-IDF + LVGL 9) on the **ES3C28P** board
 (ESP32-S3 N16R8, ILI9341 240x320, FT6336 touch, ES8311 codec, SD slot).
