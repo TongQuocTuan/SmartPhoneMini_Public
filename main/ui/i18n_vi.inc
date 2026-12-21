@@ -350,6 +350,8 @@
 {"Build date", "Ngày tạo"},
 {"Author", "Tác giả"},
 {"Licenses", "Giấy phép"},
+{"Support the author", "Ủng hộ tác giả"},
+{"If you find SMARTPHONEMINI useful, you can support the author with any amount by scanning this code in your banking app. Thank you!", "Nếu thấy SMARTPHONEMINI hữu ích, bạn có thể ủng hộ tác giả tuỳ tâm bằng cách quét mã này trong app ngân hàng. Cảm ơn bạn!"},
 {"Model", "Mẫu máy"},
 {"Chip", "Chip"},
 {"Cores", "Số nhân"},

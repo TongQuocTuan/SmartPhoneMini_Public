@@ -1171,6 +1171,60 @@ static void root_wifi_cb(lv_event_t *e)    { (void)e; open_wifi_page(); }
 static void root_display_cb(lv_event_t *e) { (void)e; open_display_page(); }
 static void root_about_cb(lv_event_t *e)   { (void)e; open_about_page(); }
 
+// ---------- Trang Ung ho tac gia: ma VietQR (chuyen khoan tuy tam), ve bang lv_qrcode ----------
+// Chuoi EMVCo/VietQR giai tu ma QR cua tac gia (CRC 1E81 da kiem). Khong nhac nho o dau ca, chi la 1 muc trong Cai dat.
+static const char DONATE_QR[] =
+    "00020101021115313970070400520446000003329545801385500"
+    "10A000000727012500069704230111033295458010208QRIBFTTA"
+    "5204513753037045802VN5921NGUYEN HUU THANH XUAN6006Ha Noi"
+    "8707PREMIUM63041E81";
+
+static void open_donate_page(void)
+{
+    lv_obj_t *content = app_mgr_push_page("Support the author");
+    if (!content) {
+        return;
+    }
+    setup_content(content);
+    lv_obj_t *card = make_card(content);
+    lv_obj_set_style_pad_all(card, 12, 0);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(card, 10, 0);
+
+    lv_obj_t *l = lv_label_create(card);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_label_set_long_mode(l, LBL_WRAP);
+    lv_obj_set_style_text_font(l, &font_vi_12, 0);
+    lv_obj_set_style_text_color(l, lv_color_white(), 0);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_text(l, "If you find SMARTPHONEMINI useful, you can support the author with any amount "
+                         "by scanning this code in your banking app. Thank you!");
+
+    // Vien trang quanh ma: app ngan hang can le sang de quet
+    lv_obj_t *box = lv_obj_create(card);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, 176, 176);
+    lv_obj_set_style_bg_color(box, lv_color_white(), 0);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(box, 10, 0);
+    lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *qr = lv_qrcode_create(box);
+    lv_qrcode_set_size(qr, 156);
+    lv_qrcode_set_dark_color(qr, lv_color_black());
+    lv_qrcode_set_light_color(qr, lv_color_white());
+    lv_qrcode_update(qr, DONATE_QR, sizeof(DONATE_QR) - 1);
+    lv_obj_center(qr);
+
+    lv_obj_t *who = lv_label_create(card);
+    lv_obj_set_style_text_font(who, &font_vi_12, 0);
+    lv_obj_set_style_text_color(who, COL_GRAY, 0);
+    lv_obj_set_style_text_align(who, LV_TEXT_ALIGN_CENTER, 0);
+    i18n_label_raw(who, "NGUYEN HUU THANH XUAN\nTPBank - VietQR");
+}
+
+static void root_donate_cb(lv_event_t *e) { (void)e; open_donate_page(); }
+
 
 // ---------- Trang Language (ap dung sau khi khoi dong lai) ----------
 static const char *const k_lang_name[2] = {"Tiếng Việt", "English"};
@@ -1298,6 +1352,12 @@ static void settings_create(lv_obj_t *content)
     make_label(row, "About", true);
     make_chevron(row);
     lv_obj_add_event_cb(row, root_about_cb, LV_EVENT_CLICKED, NULL);
+
+    row = make_row(card, true);
+    make_icon(row, LV_SYMBOL_CHARGE, lv_color_hex(0xFF375F));
+    make_label(row, "Support the author", true);
+    make_chevron(row);
+    lv_obj_add_event_cb(row, root_donate_cb, LV_EVENT_CLICKED, NULL);
 
     refresh_root();
     wifi_mgr_set_callback(wifi_cb, (void *)(uintptr_t)s_gen);
