@@ -1,749 +1,466 @@
-// SMARTPHONEMINI - Copyright (c) 2026 Xuan.NHT - GPL-3.0 (see LICENSE)
-// Giao dien app "Tro ly" (xem assistant_ui.h).
-// Bo cuc (vung noi dung 240 x H, H = 256 khi nam duoi thanh tieu de cua app_mgr):
-//   - nen toi tim than phu len hinh nen (lop ngay tren hinh nen cua screen) cho chu de doc;
-//   - khung chat cuon doc o tren: nguoi dung canh phai (gradient hong -> tim), tro ly canh trai
-//     (kinh mo), toi da MAX_BUBBLES bong; khi chua co bong: loi chao mo o giua;
-//   - "qua cau" o giua phia duoi (anh RGB565A8 assistant_orb, co quang sang) kiem nut giu-de-noi,
-//     co hinh micro ve bang lv_obj; hoat hinh theo trang thai: nghe = vong sang xanh lan ra +
-//     cau to len, ket noi / dang nghi = cung tron xoay, dang tra loi = cau dap nhip;
-//     loi = cau xam; luc cho khong chay hoat hinh (khong ve lai lien tuc);
-//   - dong trang thai duoi qua cau (toi da 2 dong);
-//   - trang kich hoat (ma 6 so) thay cho chat + qua cau khi o AUI_ACTIVATION.
-// Hieu ung dung lv_anim gan vao object (lv_obj_delete tu xoa anim cua object do); khong timer.
-// Bo nho: chi 1 struct con tro tinh; chu chat cat o TEXT_MAX byte (bo dem tam trong PSRAM, chi khi
-// can cat). Chu dat bang i18n_label_raw (khong qua bang dich).
+// DOT OS (based on SMARTPHONEMINI, Copyright (c) 2026 Xuan.NHT, GPL-3.0)
+// Giao diện Trợ lý AI XiaoZhi theo ngôn ngữ Dot-Matrix:
+//   - Sân khấu ma trận chấm 15x7 phản ứng theo trạng thái (Ngủ / Nghe sóng âm / Suy nghĩ vòng chấm / Nói equalizer)
+//   - Khung hội thoại terminal STT/TTS hỗ trợ đầy đủ Tiếng Việt
+//   - Nút giữ nói (PTT) viên thuốc màu accent + màn hình mã kích hoạt 6 số Ndot
 #include "apps/assistant_ui.h"
-
-#include <stdbool.h>
-#include <stdint.h>
-#include <string.h>
-#include "esp_heap_caps.h"
-#include "esp_lvgl_port.h"
-#include "ui/app_mgr.h"
+#include "sys/audio.h"
+#include "ui/dot_gfx.h"
+#include "ui/font_dot.h"
 #include "ui/font_vi.h"
 #include "ui/i18n.h"
 #include "ui/kit.h"
 #include "ui/theme.h"
 
-extern const lv_image_dsc_t assistant_orb;   // apps/assistant_icon.c (tools/gen_assistant_icon.py)
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "esp_lvgl_port.h"
 
-#define TITLE_BAR_H     44
-#define ORB_BOX         96      // kich thuoc anh qua cau (gom quang sang)
-#define ORB_D           64      // duong kinh qua cau that trong anh
-#define ORB_BOTTOM      24      // day anh qua cau cach day vung noi dung
-#define RING_GROW       14      // vong sang xung lon them toi da (px)
-#define SCALE_1         256     // lv_image scale 100 %
-#define MAX_BUBBLES     20
-#define BUBBLE_MAXW     184     // rong toi da 1 bong (ca dem)
-#define BUBBLE_PAD_H    10
-#define BUBBLE_PAD_V    6
-#define BUBBLE_RADIUS   14
-#define TEXT_MAX        480     // byte toi da / bong (cat dung bien UTF-8)
-#define CODE_MAX        16
-
-#define C_BG_TOP        0x1E1036
-#define C_BG_BOT        0x06050C
-#define C_USER_A        0xFF4F9A
-#define C_USER_B        0x8E5BFF
-#define C_LISTEN        0x64D2FF
-#define C_THINK         0xFFB340
-#define C_ERROR         0xFF6961
-
-static const char *const k_state_text[] = {
-    [AUI_IDLE]       = "Giữ để nói, hoặc gọi \"Alexa\"",
-    [AUI_CONNECTING] = "Đang kết nối...",
-    [AUI_ACTIVATION] = "Chờ kích hoạt thiết bị",
-    [AUI_LISTENING]  = "Đang nghe...",
-    [AUI_THINKING]   = "Đang suy nghĩ...",
-    [AUI_SPEAKING]   = "Đang trả lời...",
-    [AUI_ERROR]      = "Có lỗi xảy ra",
-};
-
-// ------------------------------------------------------------------ trang thai
-
-static aui_cb_t s_cb;
+#define MAT_COLS   15
+#define MAT_ROWS   7
+#define MAT_CELLS  (MAT_COLS * MAT_ROWS)
+#define ANIM_MS    45
+#define MAX_LOG    6
 
 static struct {
     lv_obj_t *root;
-    lv_obj_t *bg;               // nen toi tren screen (ngoai root), xoa trong aui_destroy
-    lv_obj_t *xbtn;             // nut X (tren thanh tieu de app_mgr hoac thanh tieu de rieng)
-    lv_obj_t *orb_box;          // nut giu-de-noi: chua vong xung + cung xoay + anh qua cau + micro
-    lv_obj_t *ring;
-    lv_obj_t *spin;
-    lv_obj_t *orb;
-    lv_obj_t *mic;
-    lv_obj_t *status;
-    lv_obj_t *hint;             // loi chao khi chat trong
-    lv_obj_t *chat;
-    lv_obj_t *act;              // trang kich hoat
+    lv_obj_t *stage;
+    lv_obj_t *st_dot;
+    lv_obj_t *st_lbl;
+    lv_obj_t *chat_card;
+    lv_obj_t *chat_box;
+    lv_obj_t *last_user_lbl;
+    lv_obj_t *act_card;
     lv_obj_t *act_code;
-    lv_obj_t *last_user;        // bong nguoi dung cua luot noi hien tai (NULL = luot moi)
+    lv_obj_t *ptt_btn;
+    lv_obj_t *ptt_lbl;
+    lv_timer_t *anim_tmr;
+
+    aui_cb_t cb;
     aui_state_t state;
+    uint32_t tick;
+    uint8_t cells[MAT_CELLS];
+    uint8_t acc[MAT_CELLS];
+    float eq_smooth[MAT_COLS];
     bool ptt_down;
+    int msg_cnt;
+    char emotion[24];
 } s_ui;
 
-static bool ui_lock(void)
+static void matrix_step(void)
 {
-    if (!lvgl_port_lock(0)) {
-        return false;
-    }
-    if (!s_ui.root) {
-        lvgl_port_unlock();
-        return false;
-    }
-    return true;
-}
+    memset(s_ui.cells, 0, sizeof(s_ui.cells));
+    memset(s_ui.acc, 0, sizeof(s_ui.acc));
+    s_ui.tick++;
+    float ph = (float)s_ui.tick * 0.18f;
 
-static void set_hidden(lv_obj_t *o, bool hide)
-{
-    if (hide) {
-        lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
-    }
-}
-
-static lv_obj_t *plain_obj(lv_obj_t *parent)
-{
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_remove_style_all(o);
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    return o;
-}
-
-static lv_obj_t *round_obj(lv_obj_t *parent, int32_t w, int32_t h, int32_t r, lv_color_t c)
-{
-    lv_obj_t *o = plain_obj(parent);
-    lv_obj_set_size(o, w, h);
-    lv_obj_set_style_radius(o, r, 0);
-    lv_obj_set_style_bg_color(o, c, 0);
-    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-    return o;
-}
-
-// ------------------------------------------------------------------ hoat hinh
-
-static void ring_exec(void *var, int32_t v)
-{
-    int32_t d = ORB_D + 4 + RING_GROW * v / 100;
-    lv_obj_set_size((lv_obj_t *)var, d, d);
-    lv_obj_set_style_border_opa((lv_obj_t *)var, (lv_opa_t)(220 - v * 2), 0);
-}
-
-static void spin_exec(void *var, int32_t v)
-{
-    lv_arc_set_rotation((lv_obj_t *)var, v);
-}
-
-static void scale_exec(void *var, int32_t v)
-{
-    lv_image_set_scale((lv_obj_t *)var, (uint32_t)v);
-}
-
-static void anim_run(void *var, lv_anim_exec_xcb_t cb, int32_t from, int32_t to, uint32_t dur, uint32_t rev,
-                     lv_anim_path_cb_t path)
-{
-    lv_anim_delete(var, cb);
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, var);
-    lv_anim_set_exec_cb(&a, cb);
-    lv_anim_set_values(&a, from, to);
-    lv_anim_set_duration(&a, dur);
-    if (rev) {
-        lv_anim_set_reverse_duration(&a, rev);
-    }
-    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
-    lv_anim_set_path_cb(&a, path);
-    lv_anim_start(&a);
-}
-
-// Mot lan (khong lap): cau to / nho mem toi kich thuoc dich
-static void scale_to(int32_t to)
-{
-    lv_anim_delete(s_ui.orb, scale_exec);
-    int32_t from = (int32_t)lv_image_get_scale(s_ui.orb);
-    if (from == to) {
-        return;
-    }
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, s_ui.orb);
-    lv_anim_set_exec_cb(&a, scale_exec);
-    lv_anim_set_values(&a, from, to);
-    lv_anim_set_duration(&a, 180);
-    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
-    lv_anim_start(&a);
-}
-
-// ------------------------------------------------------------------ qua cau
-
-static void build_mic(lv_obj_t *parent)
-{
-    // Micro trang: than bo tron + cung do + chan
-    lv_obj_t *m = plain_obj(parent);
-    s_ui.mic = m;
-    lv_obj_set_size(m, 24, 30);
-    lv_obj_center(m);
-
-    lv_color_t w = lv_color_white();
-    lv_obj_t *body = round_obj(m, 12, 18, LV_RADIUS_CIRCLE, w);
-    lv_obj_align(body, LV_ALIGN_TOP_MID, 0, 0);
-    lv_obj_set_style_shadow_width(body, 8, 0);
-    lv_obj_set_style_shadow_color(body, lv_color_hex(0x3A1460), 0);
-    lv_obj_set_style_shadow_opa(body, 140, 0);
-
-    lv_obj_t *arc = lv_arc_create(m);
-    lv_obj_remove_style_all(arc);
-    lv_obj_remove_flag(arc, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(arc, 20, 20);
-    lv_obj_align(arc, LV_ALIGN_TOP_MID, 0, 3);
-    lv_arc_set_bg_angles(arc, 0, 180);   // nua duoi
-    lv_obj_set_style_arc_width(arc, 2, LV_PART_MAIN);
-    lv_obj_set_style_arc_color(arc, w, LV_PART_MAIN);
-    lv_obj_set_style_arc_opa(arc, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_arc_rounded(arc, true, LV_PART_MAIN);
-    lv_obj_set_style_arc_opa(arc, LV_OPA_TRANSP, LV_PART_INDICATOR);
-    lv_arc_set_value(arc, 0);
-
-    lv_obj_t *stem = round_obj(m, 2, 5, 1, w);
-    lv_obj_align(stem, LV_ALIGN_TOP_MID, 0, 23);
-    lv_obj_t *base = round_obj(m, 10, 2, 1, w);
-    lv_obj_align(base, LV_ALIGN_TOP_MID, 0, 28);
-}
-
-static void ptt_cb(lv_event_t *e);
-
-static void build_orb(lv_obj_t *root, int32_t y)
-{
-    lv_obj_t *box = plain_obj(root);
-    s_ui.orb_box = box;
-    lv_obj_set_size(box, ORB_BOX, ORB_BOX);
-    lv_obj_align(box, LV_ALIGN_TOP_MID, 0, y);
-    lv_obj_add_flag(box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_OVERFLOW_VISIBLE | APP_MGR_NO_BACK_GESTURE);
-    lv_obj_remove_flag(box, LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLL_CHAIN);
-    lv_obj_add_event_cb(box, ptt_cb, LV_EVENT_PRESSED, NULL);
-    lv_obj_add_event_cb(box, ptt_cb, LV_EVENT_RELEASED, NULL);
-    lv_obj_add_event_cb(box, ptt_cb, LV_EVENT_PRESS_LOST, NULL);
-
-    // Vong sang xung khi dang nghe (sau qua cau)
-    lv_obj_t *ring = plain_obj(box);
-    s_ui.ring = ring;
-    lv_obj_set_size(ring, ORB_D + 4, ORB_D + 4);
-    lv_obj_set_style_radius(ring, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_border_width(ring, 2, 0);
-    lv_obj_set_style_border_color(ring, lv_color_hex(C_LISTEN), 0);
-    lv_obj_align(ring, LV_ALIGN_CENTER, 0, 0);
-    lv_obj_add_flag(ring, LV_OBJ_FLAG_HIDDEN);
-
-    lv_obj_t *img = lv_image_create(box);
-    s_ui.orb = img;
-    lv_image_set_src(img, &assistant_orb);
-    lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_center(img);
-
-    // Cung tron xoay quanh qua cau (ket noi / dang nghi)
-    lv_obj_t *spin = lv_arc_create(box);
-    s_ui.spin = spin;
-    lv_obj_remove_style_all(spin);
-    lv_obj_remove_flag(spin, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(spin, ORB_D + 12, ORB_D + 12);
-    lv_obj_center(spin);
-    lv_arc_set_bg_angles(spin, 0, 100);
-    lv_obj_set_style_arc_width(spin, 3, LV_PART_MAIN);
-    lv_obj_set_style_arc_color(spin, lv_color_hex(C_THINK), LV_PART_MAIN);
-    lv_obj_set_style_arc_opa(spin, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_arc_rounded(spin, true, LV_PART_MAIN);
-    lv_obj_set_style_arc_opa(spin, LV_OPA_TRANSP, LV_PART_INDICATOR);
-    lv_arc_set_value(spin, 0);
-    lv_obj_add_flag(spin, LV_OBJ_FLAG_HIDDEN);
-
-    build_mic(box);
-}
-
-// ------------------------------------------------------------------ chat
-
-static size_t cut_len(const char *t)
-{
-    size_t n = strlen(t);
-    if (n <= TEXT_MAX) {
-        return n;
-    }
-    n = TEXT_MAX;
-    while (n > 0 && ((uint8_t)t[n] & 0xC0) == 0x80) {
-        n--;   // khong cat giua ky tu UTF-8
-    }
-    return n;
-}
-
-static void bubble_text(lv_obj_t *lbl, const char *t)
-{
-    size_t n = cut_len(t);
-    if (t[n] == '\0') {
-        i18n_label_raw(lbl, t);
-    } else {
-        char *b = heap_caps_malloc(n + 4, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        if (b) {
-            memcpy(b, t, n);
-            memcpy(b + n, "...", 4);
-            i18n_label_raw(lbl, b);
-            heap_caps_free(b);
-        } else {
-            i18n_label_raw(lbl, "...");
+    switch (s_ui.state) {
+    case AUI_IDLE:
+    case AUI_CONNECTING: {
+        // Nhịp thở nhẹ ở tâm ma trận
+        float pulse = 0.55f + 0.45f * sinf(ph * 0.7f);
+        for (int r = 0; r < MAT_ROWS; r++) {
+            for (int c = 0; c < MAT_COLS; c++) {
+                float dx = (float)(c - 7) * 0.65f;
+                float dy = (float)(r - 3);
+                float dist = sqrtf(dx * dx + dy * dy);
+                if (dist <= 2.3f) {
+                    int v = (int)((1.0f - dist / 2.6f) * 255.0f * pulse);
+                    if (v > 255) v = 255;
+                    s_ui.cells[r * MAT_COLS + c] = (uint8_t)v;
+                    if (dist < 1.1f) s_ui.acc[r * MAT_COLS + c] = (s_ui.state == AUI_CONNECTING) ? 1 : 0;
+                }
+            }
         }
+        break;
     }
-    // Rong vua chu (toi da BUBBLE_MAXW): do truoc roi dat rong co dinh, tranh label SIZE_CONTENT +
-    // max_width (LVGL tinh ngat dong theo max_width chua tru padding).
-    lv_point_t sz;
-    const lv_font_t *font = lv_obj_get_style_text_font(lbl, LV_PART_MAIN);
-    int32_t maxw = BUBBLE_MAXW - 2 * BUBBLE_PAD_H;
-    lv_text_get_size(&sz, lv_label_get_text(lbl), font, 0, 0, maxw, LV_TEXT_FLAG_NONE);
-    int32_t w = sz.x + 1;
-    lv_obj_set_width(lbl, (w > maxw ? maxw : w) + 2 * BUBBLE_PAD_H);
-}
 
-static void chat_scroll_end(lv_obj_t *row)
-{
-    lv_obj_update_layout(s_ui.chat);
-    lv_obj_scroll_to_view(row, LV_ANIM_ON);
-}
-
-static lv_obj_t *add_bubble(bool user, const char *t)
-{
-    set_hidden(s_ui.hint, true);
-    while (lv_obj_get_child_count(s_ui.chat) >= MAX_BUBBLES) {
-        lv_obj_t *old = lv_obj_get_child(s_ui.chat, 0);
-        if (old && s_ui.last_user && lv_obj_get_parent(s_ui.last_user) == old) {
-            s_ui.last_user = NULL;
+    case AUI_LISTENING: {
+        // Sóng âm chấm đối xứng với lõi màu accent
+        for (int c = 0; c < MAT_COLS; c++) {
+            float env = 1.0f - fabsf((float)(c - 7)) / 7.8f;
+            float w = 0.35f + 0.65f * fabsf(sinf(ph * 1.4f + (float)c * 0.55f));
+            int h = 1 + (int)(env * w * 3.4f);
+            if (h > 3) h = 3;
+            for (int dy = -h; dy <= h; dy++) {
+                int r = 3 + dy;
+                if (r < 0 || r >= MAT_ROWS) continue;
+                int v = 255 - abs(dy) * 35;
+                s_ui.cells[r * MAT_COLS + c] = (uint8_t)v;
+                if (abs(c - 7) <= 2 || abs(dy) == h) {
+                    s_ui.acc[r * MAT_COLS + c] = 1;
+                }
+            }
         }
-        lv_obj_delete(old);
+        break;
     }
-    lv_obj_t *row = plain_obj(s_ui.chat);
-    lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, user ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_START);
 
-    lv_obj_t *lbl = lv_label_create(row);
-    lv_obj_remove_flag(lbl, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_pad_hor(lbl, BUBBLE_PAD_H, 0);
-    lv_obj_set_style_pad_ver(lbl, BUBBLE_PAD_V, 0);
-    lv_obj_set_style_radius(lbl, BUBBLE_RADIUS, 0);
-    if (user) {
-        lv_obj_set_style_bg_opa(lbl, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_color(lbl, lv_color_hex(C_USER_A), 0);
-        lv_obj_set_style_bg_grad_color(lbl, lv_color_hex(C_USER_B), 0);
-        lv_obj_set_style_bg_grad_dir(lbl, LV_GRAD_DIR_HOR, 0);
-    } else {
-        lv_obj_set_style_bg_opa(lbl, 30, 0);
-        lv_obj_set_style_bg_color(lbl, lv_color_white(), 0);
-        lv_obj_set_style_border_width(lbl, 1, 0);
-        lv_obj_set_style_border_color(lbl, lv_color_white(), 0);
-        lv_obj_set_style_border_opa(lbl, 40, 0);
+    case AUI_THINKING: {
+        // Vòng chấm xoay kiểu Nothing OS
+        static const int8_t ring[][2] = {
+            {7, 1}, {9, 1}, {10, 2}, {10, 4}, {9, 5}, {7, 5}, {5, 5}, {4, 4}, {4, 2}, {5, 1}
+        };
+        const int n = (int)(sizeof(ring) / sizeof(ring[0]));
+        int head = (int)(s_ui.tick / 2) % n;
+        for (int i = 0; i < n; i++) {
+            int d = (head - i + n) % n;
+            int v = d == 0 ? 255 : d == 1 ? 200 : d == 2 ? 130 : d == 3 ? 70 : 28;
+            int idx = ring[i][1] * MAT_COLS + ring[i][0];
+            s_ui.cells[idx] = (uint8_t)v;
+            if (d <= 1) s_ui.acc[idx] = 1;
+        }
+        // Chấm tâm mờ
+        s_ui.cells[3 * MAT_COLS + 7] = 120;
+        break;
     }
-    lv_label_set_long_mode(lbl, LV_LABEL_LONG_MODE_WRAP);
-    bubble_text(lbl, t);
-    chat_scroll_end(row);
-    return lbl;
-}
 
-// ------------------------------------------------------------------ trang thai giao dien
+    case AUI_SPEAKING: {
+        // Equalizer 15 cột phản ứng theo PCM thực tế từ audio_tap_read()
+        int16_t pcm[256];
+        uint32_t rate = 0;
+        uint32_t got = audio_tap_read(pcm, 256, &rate);
+        float energy = 0.0f;
+        if (got > 0) {
+            int64_t sum = 0;
+            for (int i = 0; i < 256; i++) sum += abs(pcm[i]);
+            energy = (float)(sum / 256) / 6000.0f;
+            if (energy > 1.0f) energy = 1.0f;
+        }
+        // Nếu PCM quá yên tĩnh giữa câu, giữ dao động nền nhẹ
+        float base = energy > 0.08f ? energy : (0.25f + 0.25f * fabsf(sinf(ph * 1.1f)));
 
-static void apply_state(aui_state_t st)
-{
-    s_ui.state = st;
-    lv_anim_delete(s_ui.ring, ring_exec);
-    lv_anim_delete(s_ui.spin, spin_exec);
-    lv_anim_delete(s_ui.orb, scale_exec);
-    set_hidden(s_ui.ring, true);
-    set_hidden(s_ui.spin, true);
-
-    bool act = st == AUI_ACTIVATION;
-    set_hidden(s_ui.act, !act);
-    set_hidden(s_ui.chat, act);
-    set_hidden(s_ui.orb_box, act);
-    set_hidden(s_ui.hint, act || lv_obj_get_child_count(s_ui.chat) > 0);
-
-    bool err = st == AUI_ERROR;
-    lv_obj_set_style_image_recolor(s_ui.orb, lv_color_hex(0x8E8E93), 0);
-    lv_obj_set_style_image_recolor_opa(s_ui.orb, err ? 200 : LV_OPA_TRANSP, 0);
-
-    uint32_t status_c = 0xFFFFFF;
-    switch (st) {
-    case AUI_LISTENING:
-        s_ui.last_user = NULL;   // luot noi moi -> bong nguoi dung moi
-        set_hidden(s_ui.ring, false);
-        anim_run(s_ui.ring, ring_exec, 0, 100, 1000, 0, lv_anim_path_ease_out);
-        scale_to(SCALE_1 * 112 / 100);
-        status_c = C_LISTEN;
+        for (int c = 0; c < MAT_COLS; c++) {
+            float shape = 0.55f + 0.45f * sinf(ph * 1.8f + (float)c * 0.9f);
+            float center = 1.0f - fabsf((float)(c - 7)) * 0.06f;
+            float target = base * shape * center * (float)MAT_ROWS;
+            s_ui.eq_smooth[c] = s_ui.eq_smooth[c] * 0.55f + target * 0.45f;
+            int bars = (int)(s_ui.eq_smooth[c] + 0.5f);
+            if (bars < 1) bars = 1;
+            if (bars > MAT_ROWS) bars = MAT_ROWS;
+            for (int b = 0; b < bars; b++) {
+                int r = MAT_ROWS - 1 - b;
+                s_ui.cells[r * MAT_COLS + c] = (uint8_t)(160 + (b * 95) / MAT_ROWS);
+                if (b == bars - 1 && bars >= 4) {
+                    s_ui.acc[r * MAT_COLS + c] = 1; // đỉnh equalizer màu accent
+                }
+            }
+        }
         break;
-    case AUI_CONNECTING:
-    case AUI_THINKING:
-        set_hidden(s_ui.spin, false);
-        anim_run(s_ui.spin, spin_exec, 0, 359, 900, 0, lv_anim_path_linear);
-        scale_to(SCALE_1);
-        status_c = C_THINK;
+    }
+
+    case AUI_ACTIVATION: {
+        // Khung chấm nhấp nháy chờ ghép nối
+        uint8_t v = (s_ui.tick & 8) ? 240 : 90;
+        for (int c = 4; c <= 10; c++) {
+            s_ui.cells[1 * MAT_COLS + c] = v;
+            s_ui.cells[5 * MAT_COLS + c] = v;
+        }
+        for (int r = 1; r <= 5; r++) {
+            s_ui.cells[r * MAT_COLS + 4]  = v;
+            s_ui.cells[r * MAT_COLS + 10] = v;
+        }
+        s_ui.cells[3 * MAT_COLS + 7] = 255;
+        s_ui.acc[3 * MAT_COLS + 7] = 1;
         break;
-    case AUI_SPEAKING:
-        lv_image_set_scale(s_ui.orb, SCALE_1);
-        anim_run(s_ui.orb, scale_exec, SCALE_1, SCALE_1 * 110 / 100, 240, 220, lv_anim_path_ease_in_out);
-        break;
+    }
+
     case AUI_ERROR:
-        scale_to(SCALE_1);
-        status_c = C_ERROR;
-        break;
-    default:
-        scale_to(SCALE_1);
+    default: {
+        // Dấu X chấm màu accent
+        for (int i = -2; i <= 2; i++) {
+            int idx1 = (3 + i) * MAT_COLS + (7 + i);
+            int idx2 = (3 + i) * MAT_COLS + (7 - i);
+            s_ui.cells[idx1] = 255;
+            s_ui.cells[idx2] = 255;
+            s_ui.acc[idx1] = 1;
+            s_ui.acc[idx2] = 1;
+        }
         break;
     }
-    lv_obj_set_style_text_color(s_ui.status, lv_color_hex(status_c), 0);
-    lv_obj_set_style_text_opa(s_ui.status, status_c == 0xFFFFFF ? 180 : LV_OPA_COVER, 0);
-    i18n_label_raw(s_ui.status, k_state_text[st]);
+    }
 }
 
-// ------------------------------------------------------------------ su kien
+static void stage_draw_cb(lv_event_t *e)
+{
+    lv_obj_t *obj = lv_event_get_target_obj(e);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t coords;
+    lv_obj_get_coords(obj, &coords);
+    lv_area_t inner = {coords.x1 + 8, coords.y1 + 6, coords.x2 - 8, coords.y2 - 6};
+    dot_matrix_draw(layer, &inner, MAT_COLS, MAT_ROWS, s_ui.cells, s_ui.acc);
+}
 
-static void ptt_cb(lv_event_t *e)
+static void anim_cb(lv_timer_t *t)
+{
+    (void)t;
+    if (!s_ui.stage) return;
+    matrix_step();
+    lv_obj_invalidate(s_ui.stage);
+}
+
+static const char *state_label(aui_state_t s)
+{
+    switch (s) {
+    case AUI_CONNECTING: return "CONNECTING...";
+    case AUI_ACTIVATION: return "ACTIVATION REQUIRED";
+    case AUI_LISTENING:  return "LISTENING...";
+    case AUI_THINKING:   return "THINKING...";
+    case AUI_SPEAKING:   return "SPEAKING";
+    case AUI_ERROR:      return "ERROR";
+    default:             return "READY · HI ESP";
+    }
+}
+
+static void update_ptt_style(void)
+{
+    if (!s_ui.ptt_btn) return;
+    bool active = s_ui.ptt_down || s_ui.state == AUI_LISTENING;
+    const dot_palette_t *p = theme_pal();
+    lv_obj_set_style_bg_color(s_ui.ptt_btn, lv_color_hex(active ? p->accent_hex : p->surface_hi_hex), 0);
+    lv_obj_set_style_border_color(s_ui.ptt_btn, lv_color_hex(active ? p->accent_hex : p->border_hex), 0);
+    lv_obj_set_style_text_color(s_ui.ptt_lbl, lv_color_hex(active ? p->on_accent_hex : p->ink_hex), 0);
+    lv_label_set_text(s_ui.ptt_lbl, active ? "●  Listening..." : "●  Hold to talk");
+}
+
+static void ptt_ev_cb(lv_event_t *e)
 {
     lv_event_code_t code = lv_event_get_code(e);
     if (code == LV_EVENT_PRESSED) {
-        if (!s_ui.ptt_down) {
-            s_ui.ptt_down = true;
-            lv_obj_set_style_opa(s_ui.mic, 160, 0);   // phan hoi cham ngay, truoc khi engine doi trang thai
-            if (s_cb.on_ptt_down) {
-                s_cb.on_ptt_down();
-            }
-        }
+        s_ui.ptt_down = true;
+        update_ptt_style();
+        if (s_ui.cb.on_ptt_down) s_ui.cb.on_ptt_down();
     } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
         if (s_ui.ptt_down) {
             s_ui.ptt_down = false;
-            lv_obj_set_style_opa(s_ui.mic, LV_OPA_COVER, 0);
-            if (s_cb.on_ptt_up) {
-                s_cb.on_ptt_up();
-            }
+            update_ptt_style();
+            if (s_ui.cb.on_ptt_up) s_ui.cb.on_ptt_up();
         }
     }
 }
 
-// on_close thuong dong app (xoa ca nut X): goi sau, ngoai su kien cua chinh nut do.
-static void close_async(void *p)
+static void append_chat_line(const char *prefix, const char *text, bool is_user)
 {
-    (void)p;
-    if (s_ui.root && s_cb.on_close) {
-        s_cb.on_close();
-    }
-}
+    if (!s_ui.chat_box || !text || !*text) return;
 
-static void close_cb(lv_event_t *e)
-{
-    (void)e;
-    lv_async_call_cancel(close_async, NULL);
-    lv_async_call(close_async, NULL);
-}
-
-static void xbtn_deleted_cb(lv_event_t *e)
-{
-    if (s_ui.xbtn == lv_event_get_target(e)) {
-        s_ui.xbtn = NULL;
-    }
-}
-
-static void bg_deleted_cb(lv_event_t *e)
-{
-    if (s_ui.bg == lv_event_get_target(e)) {
-        s_ui.bg = NULL;
-    }
-}
-
-static void root_deleted_cb(lv_event_t *e)
-{
-    if (s_ui.root != lv_event_get_target(e)) {
+    if (is_user && s_ui.last_user_lbl && lv_obj_is_valid(s_ui.last_user_lbl)) {
+        char buf[300];
+        snprintf(buf, sizeof(buf), "%s %s", prefix, text);
+        i18n_label_raw(s_ui.last_user_lbl, buf);
+        lv_obj_scroll_to_y(s_ui.chat_box, LV_COORD_MAX, LV_ANIM_OFF);
         return;
     }
-    // Bi xoa tu ngoai (vd. dong app truoc aui_destroy): anim cua cac object con tu bi xoa theo.
-    // Nut X tren thanh tieu de app_mgr va nen toi thuoc trang / screen cha -> xoa cung no; bam vao
-    // luc nay khong lam gi (close_async thay s_ui.root == NULL).
-    lv_async_call_cancel(close_async, NULL);
-    if (s_ui.bg) {
-        lv_obj_remove_event_cb(s_ui.bg, bg_deleted_cb);
+
+    if (s_ui.msg_cnt >= MAX_LOG) {
+        lv_obj_t *first = lv_obj_get_child(s_ui.chat_box, 0);
+        if (first) {
+            if (first == s_ui.last_user_lbl) s_ui.last_user_lbl = NULL;
+            lv_obj_delete(first);
+            s_ui.msg_cnt--;
+        }
     }
-    if (s_ui.xbtn) {
-        lv_obj_remove_event_cb(s_ui.xbtn, xbtn_deleted_cb);
-    }
-    memset(&s_ui, 0, sizeof(s_ui));
-}
 
-// ------------------------------------------------------------------ dung giao dien
+    lv_obj_t *lbl = lv_label_create(s_ui.chat_box);
+    lv_obj_set_width(lbl, LV_PCT(100));
+    lv_label_set_long_mode(lbl, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_style_text_font(lbl, &font_vi_12, 0);
+    if (is_user) theme_apply_muted(lbl);
+    else         theme_apply_ink(lbl);
 
-static lv_obj_t *build_xbtn(lv_obj_t *parent)
-{
-    lv_obj_t *x = plain_obj(parent);
-    theme_apply_glass_button(x);
-    lv_obj_set_style_radius(x, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_size(x, 34, 34);
-    lv_obj_add_flag(x, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_ext_click_area(x, 8);
-    lv_obj_add_event_cb(x, close_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *l = lv_label_create(x);
-    lv_label_set_text(l, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(l, lv_color_white(), 0);
-    lv_obj_set_style_text_font(l, &font_vi_20, 0);
-    lv_obj_center(l);
-    return x;
-}
-
-// Nen toi phu toan screen, ngay tren hinh nen (lop 0) va duoi trang app
-static void build_bg(lv_obj_t *parent)
-{
-    lv_obj_t *scr = lv_obj_get_screen(parent);
-    if (!scr || scr == parent) {
-        return;
-    }
-    lv_obj_t *bg = plain_obj(scr);
-    s_ui.bg = bg;
-    lv_obj_set_size(bg, THEME_SCREEN_W, THEME_SCREEN_H);
-    lv_obj_set_pos(bg, 0, 0);
-    lv_obj_set_style_bg_color(bg, lv_color_hex(C_BG_TOP), 0);
-    lv_obj_set_style_bg_grad_color(bg, lv_color_hex(C_BG_BOT), 0);
-    lv_obj_set_style_bg_grad_dir(bg, LV_GRAD_DIR_VER, 0);
-    lv_obj_set_style_bg_opa(bg, 240, 0);
-    lv_obj_add_flag(bg, LV_OBJ_FLAG_IGNORE_LAYOUT);
-    lv_obj_move_to_index(bg, lv_obj_get_child_count(scr) > 1 ? 1 : 0);
-    lv_obj_add_event_cb(bg, bg_deleted_cb, LV_EVENT_DELETE, NULL);
-}
-
-static void build_activation(lv_obj_t *root, int32_t y, int32_t h)
-{
-    lv_obj_t *p = plain_obj(root);
-    s_ui.act = p;
-    lv_obj_set_size(p, THEME_SCREEN_W - 24, h);
-    lv_obj_align(p, LV_ALIGN_TOP_MID, 0, y);
-    lv_obj_set_flex_flow(p, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(p, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(p, 8, 0);
-    lv_obj_add_flag(p, LV_OBJ_FLAG_HIDDEN);
-
-    lv_obj_t *t = lv_label_create(p);
-    i18n_label_raw(t, "Mã kích hoạt");
-    lv_obj_set_style_text_opa(t, 170, 0);
-
-    // Ma trong the kinh mo
-    lv_obj_t *card = plain_obj(p);
-    lv_obj_set_size(card, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_hor(card, 16, 0);
-    lv_obj_set_style_pad_ver(card, 6, 0);
-    lv_obj_set_style_radius(card, 16, 0);
-    lv_obj_set_style_bg_color(card, lv_color_white(), 0);
-    lv_obj_set_style_bg_opa(card, 26, 0);
-    lv_obj_set_style_border_width(card, 1, 0);
-    lv_obj_set_style_border_color(card, lv_color_hex(C_USER_A), 0);
-    lv_obj_set_style_border_opa(card, 150, 0);
-    s_ui.act_code = lv_label_create(card);
-    i18n_label_raw(s_ui.act_code, "------");
-    lv_obj_set_style_text_font(s_ui.act_code, &lv_font_montserrat_48, 0);
-    lv_obj_set_style_text_letter_space(s_ui.act_code, 3, 0);
-
-    lv_obj_t *m = lv_label_create(p);
-    lv_obj_set_width(m, lv_pct(100));
-    lv_label_set_long_mode(m, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_style_text_align(m, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_opa(m, 200, 0);
-    i18n_label_raw(m, "Vào xiaozhi.me, thêm thiết bị và nhập mã này");
+    char buf[300];
+    snprintf(buf, sizeof(buf), "%s %s", prefix, text);
+    i18n_label_raw(lbl, buf);
+    s_ui.msg_cnt++;
+    s_ui.last_user_lbl = is_user ? lbl : NULL;
+    lv_obj_scroll_to_y(s_ui.chat_box, LV_COORD_MAX, LV_ANIM_OFF);
 }
 
 lv_obj_t *aui_create(lv_obj_t *parent, const aui_cb_t *cb)
 {
-    if (s_ui.root) {
-        aui_destroy();
-    }
     memset(&s_ui, 0, sizeof(s_ui));
-    if (cb) {
-        s_cb = *cb;
-    } else {
-        memset(&s_cb, 0, sizeof(s_cb));
-    }
+    if (cb) s_ui.cb = *cb;
+    s_ui.root = parent;
+    s_ui.state = AUI_CONNECTING;
 
-    lv_obj_update_layout(parent);
-    int32_t h = lv_obj_get_content_height(parent);
-    if (h < 200) {
-        h = 256;
-    }
+    lv_obj_remove_flag(parent, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_pad_hor(parent, 12, 0);
+    lv_obj_set_style_pad_top(parent, 4, 0);
+    lv_obj_set_style_pad_bottom(parent, 8, 0);
+    lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(parent, 6, 0);
 
-    build_bg(parent);
+    // 1. Sân khấu ma trận chấm 15x7
+    s_ui.stage = lv_obj_create(parent);
+    lv_obj_remove_style_all(s_ui.stage);
+    theme_apply_card(s_ui.stage);
+    lv_obj_set_style_radius(s_ui.stage, 12, 0);
+    lv_obj_set_size(s_ui.stage, LV_PCT(100), 82);
+    lv_obj_remove_flag(s_ui.stage, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_ui.stage, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_ui.stage, stage_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
+    // Chạm trực tiếp vào ma trận chấm cũng giữ để nói (PTT)
+    lv_obj_add_event_cb(s_ui.stage, ptt_ev_cb, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(s_ui.stage, ptt_ev_cb, LV_EVENT_RELEASED, NULL);
+    lv_obj_add_event_cb(s_ui.stage, ptt_ev_cb, LV_EVENT_PRESS_LOST, NULL);
 
-    lv_obj_t *root = plain_obj(parent);
-    s_ui.root = root;
-    lv_obj_set_size(root, lv_pct(100), h);
-    lv_obj_add_flag(root, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_text_font(root, &font_vi_14, 0);
-    lv_obj_set_style_text_color(root, lv_color_white(), 0);
-    lv_obj_add_event_cb(root, root_deleted_cb, LV_EVENT_DELETE, NULL);
-    if (!s_ui.bg) {
-        // parent la chinh screen (khong dat nen rieng duoc): ve nen toi tren root
-        lv_obj_set_style_bg_color(root, lv_color_hex(C_BG_TOP), 0);
-        lv_obj_set_style_bg_grad_color(root, lv_color_hex(C_BG_BOT), 0);
-        lv_obj_set_style_bg_grad_dir(root, LV_GRAD_DIR_VER, 0);
-        lv_obj_set_style_bg_opa(root, 240, 0);
-    }
+    // 2. Dòng trạng thái + chấm màu
+    lv_obj_t *st_row = lv_obj_create(parent);
+    lv_obj_remove_style_all(st_row);
+    lv_obj_set_size(st_row, LV_PCT(100), 16);
+    lv_obj_set_flex_flow(st_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(st_row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(st_row, 6, 0);
+    lv_obj_remove_flag(st_row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 
-    int32_t y0 = 0;
-    if (h >= 300) {
-        // Vung toan man: tu ve thanh tieu de (duoi thanh trang thai) + nut X goc phai
-        y0 = THEME_STATUSBAR_H + TITLE_BAR_H;
-        lv_obj_t *t = lv_label_create(root);
-        i18n_label_raw(t, "Trợ lý");
-        lv_obj_set_style_text_font(t, &font_vi_20, 0);
-        lv_obj_align(t, LV_ALIGN_TOP_MID, 0, THEME_STATUSBAR_H + (TITLE_BAR_H - 22) / 2);
-        s_ui.xbtn = build_xbtn(root);
-        lv_obj_align(s_ui.xbtn, LV_ALIGN_TOP_RIGHT, -8, THEME_STATUSBAR_H + (TITLE_BAR_H - 34) / 2);
-    } else {
-        // Vung noi dung cua app_mgr: nut X tren thanh tieu de san co (goc phai, nhu nut cua app khac)
-        s_ui.xbtn = kit_title_button(parent, LV_SYMBOL_CLOSE, lv_color_white(), close_cb, NULL);
-        lv_obj_set_style_text_font(lv_obj_get_child(s_ui.xbtn, 0), &font_vi_20, 0);
-        lv_obj_add_event_cb(s_ui.xbtn, xbtn_deleted_cb, LV_EVENT_DELETE, NULL);
-    }
+    s_ui.st_dot = lv_obj_create(st_row);
+    lv_obj_remove_style_all(s_ui.st_dot);
+    lv_obj_set_size(s_ui.st_dot, 6, 6);
+    lv_obj_set_style_radius(s_ui.st_dot, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(s_ui.st_dot, theme_c_accent(), 0);
+    lv_obj_set_style_bg_opa(s_ui.st_dot, LV_OPA_COVER, 0);
 
-    int32_t orb_y = h - ORB_BOTTOM - ORB_BOX;
-    int32_t chat_y = y0 + 4;
-    int32_t chat_h = orb_y + 4 - chat_y;    // day chat cham mep quang mo cua qua cau
+    s_ui.st_lbl = lv_label_create(st_row);
+    lv_obj_set_style_text_font(s_ui.st_lbl, &font_vi_12, 0);
+    theme_apply_muted(s_ui.st_lbl);
+    lv_label_set_text(s_ui.st_lbl, state_label(AUI_CONNECTING));
 
-    lv_obj_t *chat = lv_obj_create(root);
-    s_ui.chat = chat;
-    lv_obj_remove_style_all(chat);
-    lv_obj_remove_flag(chat, LV_OBJ_FLAG_SCROLL_ELASTIC);
-    lv_obj_set_size(chat, THEME_SCREEN_W, chat_h);
-    lv_obj_align(chat, LV_ALIGN_TOP_MID, 0, chat_y);
-    lv_obj_set_style_pad_hor(chat, 10, 0);
-    lv_obj_set_style_pad_ver(chat, 4, 0);
-    lv_obj_set_style_pad_row(chat, 6, 0);
-    lv_obj_set_flex_flow(chat, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scroll_dir(chat, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(chat, LV_SCROLLBAR_MODE_OFF);
+    // 3. Khung hội thoại terminal (cuộn dọc)
+    s_ui.chat_card = lv_obj_create(parent);
+    lv_obj_remove_style_all(s_ui.chat_card);
+    theme_apply_card(s_ui.chat_card);
+    lv_obj_set_style_radius(s_ui.chat_card, 10, 0);
+    lv_obj_set_style_pad_all(s_ui.chat_card, 8, 0);
+    lv_obj_set_width(s_ui.chat_card, LV_PCT(100));
+    lv_obj_set_flex_grow(s_ui.chat_card, 1);
+    lv_obj_set_scroll_dir(s_ui.chat_card, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(s_ui.chat_card, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_set_flex_flow(s_ui.chat_card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(s_ui.chat_card, 6, 0);
+    s_ui.chat_box = s_ui.chat_card;
 
-    // Loi chao khi chua co tin nhan
-    lv_obj_t *hint = lv_label_create(root);
-    s_ui.hint = hint;
-    lv_obj_set_width(hint, THEME_SCREEN_W - 40);
-    lv_label_set_long_mode(hint, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_line_space(hint, 4, 0);
-    i18n_label_raw(hint, "Xin chào!\nMình có thể giúp gì cho bạn?");
-    lv_obj_set_style_text_font(hint, &font_vi_20, 0);
-    lv_obj_set_style_text_opa(hint, 200, 0);
-    lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, chat_y + chat_h / 2 - 30);
+    // 3b. Thẻ mã kích hoạt (ẩn mặc định)
+    s_ui.act_card = lv_obj_create(parent);
+    lv_obj_remove_style_all(s_ui.act_card);
+    theme_apply_card_hi(s_ui.act_card);
+    lv_obj_set_style_radius(s_ui.act_card, 10, 0);
+    lv_obj_set_style_pad_all(s_ui.act_card, 10, 0);
+    lv_obj_set_width(s_ui.act_card, LV_PCT(100));
+    lv_obj_set_flex_grow(s_ui.act_card, 1);
+    lv_obj_set_flex_flow(s_ui.act_card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_ui.act_card, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(s_ui.act_card, 6, 0);
+    lv_obj_add_flag(s_ui.act_card, LV_OBJ_FLAG_HIDDEN);
 
-    build_activation(root, chat_y, h - chat_y - 30);
-    build_orb(root, orb_y);
+    lv_obj_t *ah = lv_label_create(s_ui.act_card);
+    lv_obj_set_style_text_font(ah, &font_vi_12, 0);
+    theme_apply_muted(ah);
+    lv_label_set_text(ah, "xiaozhi.me activation code");
 
-    s_ui.status = lv_label_create(root);
-    lv_obj_set_width(s_ui.status, THEME_SCREEN_W - 16);
-    lv_label_set_long_mode(s_ui.status, LV_LABEL_LONG_MODE_WRAP);
-    lv_label_set_max_lines(s_ui.status, 2);
-    lv_obj_set_style_text_align(s_ui.status, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_font(s_ui.status, &font_vi_14, 0);
-    lv_obj_align(s_ui.status, LV_ALIGN_BOTTOM_MID, 0, -4);
+    s_ui.act_code = lv_label_create(s_ui.act_card);
+    lv_obj_set_style_text_font(s_ui.act_code, &font_dot_24, 0);
+    theme_apply_accent_text(s_ui.act_code);
+    lv_label_set_text(s_ui.act_code, "------");
 
-    apply_state(AUI_IDLE);
-    return root;
+    // 4. Nút PTT đáy màn
+    s_ui.ptt_btn = lv_obj_create(parent);
+    lv_obj_remove_style_all(s_ui.ptt_btn);
+    lv_obj_set_size(s_ui.ptt_btn, LV_PCT(100), 38);
+    lv_obj_set_style_radius(s_ui.ptt_btn, 19, 0);
+    lv_obj_set_style_bg_opa(s_ui.ptt_btn, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_ui.ptt_btn, 1, 0);
+    lv_obj_remove_flag(s_ui.ptt_btn, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_ui.ptt_btn, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_ui.ptt_btn, ptt_ev_cb, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(s_ui.ptt_btn, ptt_ev_cb, LV_EVENT_RELEASED, NULL);
+    lv_obj_add_event_cb(s_ui.ptt_btn, ptt_ev_cb, LV_EVENT_PRESS_LOST, NULL);
+
+    s_ui.ptt_lbl = lv_label_create(s_ui.ptt_btn);
+    lv_obj_set_style_text_font(s_ui.ptt_lbl, &font_vi_14, 0);
+    lv_obj_center(s_ui.ptt_lbl);
+    update_ptt_style();
+
+    matrix_step();
+    s_ui.anim_tmr = lv_timer_create(anim_cb, ANIM_MS, NULL);
+    return parent;
 }
 
 void aui_destroy(void)
 {
-    if (!lvgl_port_lock(0)) {
-        return;
+    if (s_ui.anim_tmr) {
+        lv_timer_delete(s_ui.anim_tmr);
     }
-    lv_async_call_cancel(close_async, NULL);
-    lv_obj_t *root = s_ui.root;
-    lv_obj_t *x = s_ui.xbtn;
-    lv_obj_t *bg = s_ui.bg;
-    if (x) {
-        lv_obj_remove_event_cb(x, xbtn_deleted_cb);
-    }
-    if (bg) {
-        lv_obj_remove_event_cb(bg, bg_deleted_cb);
-    }
-    memset(&s_ui, 0, sizeof(s_ui));   // truoc khi xoa: root_deleted_cb thay root != s_ui.root -> bo qua
-    memset(&s_cb, 0, sizeof(s_cb));
-    if (x && lv_obj_is_valid(x)) {
-        lv_obj_delete(x);
-    }
-    if (bg && lv_obj_is_valid(bg)) {
-        lv_obj_delete(bg);
-    }
-    if (root) {
-        lv_obj_delete(root);   // xoa ca anim cua cac object con
-    }
-    lvgl_port_unlock();
+    memset(&s_ui, 0, sizeof(s_ui));
 }
-
-// ------------------------------------------------------------------ API (bat ky task)
 
 void aui_set_state(aui_state_t s)
 {
-    if ((unsigned)s > AUI_ERROR || !ui_lock()) {
-        return;
+    if (!lvgl_port_lock(0)) return;
+    if (s_ui.root) {
+        s_ui.state = s;
+        if (s != AUI_ACTIVATION) {
+            lv_obj_remove_flag(s_ui.chat_card, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(s_ui.act_card, LV_OBJ_FLAG_HIDDEN);
+        }
+        lv_label_set_text(s_ui.st_lbl, state_label(s));
+        lv_color_t dc = (s == AUI_LISTENING || s == AUI_ERROR) ? theme_c_accent()
+                      : (s == AUI_SPEAKING || s == AUI_IDLE)   ? theme_c_good()
+                      : theme_c_warn();
+        lv_obj_set_style_bg_color(s_ui.st_dot, dc, 0);
+        update_ptt_style();
     }
-    apply_state(s);
     lvgl_port_unlock();
 }
 
 void aui_set_activation_code(const char *code, const char *msg)
 {
-    (void)msg;   // msg cua server (tieng Trung) -> hien huong dan co dinh
-    if (!ui_lock()) {
-        return;
-    }
-    char buf[CODE_MAX + 1];
-    size_t n = 0;
-    for (const char *p = code ? code : ""; *p && n < CODE_MAX; p++) {
-        if ((uint8_t)*p > ' ' && (uint8_t)*p < 0x7F) {
-            buf[n++] = *p;
-        }
-    }
-    buf[n] = '\0';
-    i18n_label_raw(s_ui.act_code, n ? buf : "------");
-    if (s_ui.state != AUI_ACTIVATION) {
-        apply_state(AUI_ACTIVATION);
+    (void)msg;
+    if (!lvgl_port_lock(0)) return;
+    if (s_ui.root && s_ui.act_card) {
+        s_ui.state = AUI_ACTIVATION;
+        lv_obj_add_flag(s_ui.chat_card, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(s_ui.act_card, LV_OBJ_FLAG_HIDDEN);
+        i18n_label_raw(s_ui.act_code, (code && *code) ? code : "------");
+        lv_label_set_text(s_ui.st_lbl, state_label(AUI_ACTIVATION));
     }
     lvgl_port_unlock();
 }
 
 void aui_set_user_text(const char *t)
 {
-    if (!t || !*t || !ui_lock()) {
-        return;
-    }
-    if (s_ui.last_user) {
-        bubble_text(s_ui.last_user, t);
-        chat_scroll_end(lv_obj_get_parent(s_ui.last_user));
-    } else {
-        s_ui.last_user = add_bubble(true, t);
-    }
+    if (!t || !*t) return;
+    if (!lvgl_port_lock(0)) return;
+    if (s_ui.root) append_chat_line(">", t, true);
     lvgl_port_unlock();
 }
 
 void aui_add_bot_text(const char *t)
 {
-    if (!t || !*t || !ui_lock()) {
-        return;
-    }
-    s_ui.last_user = NULL;
-    add_bubble(false, t);
+    if (!t || !*t) return;
+    if (!lvgl_port_lock(0)) return;
+    if (s_ui.root) append_chat_line("●", t, false);
     lvgl_port_unlock();
 }
 
 void aui_set_emotion(const char *emotion)
 {
-    // Giao dien qua cau khong ve bieu cam (mat cuoi cu da bo); giu API cho engine.
-    (void)emotion;
+    if (!emotion || !*emotion) return;
+    if (!lvgl_port_lock(0)) return;
+    if (s_ui.root) {
+        strncpy(s_ui.emotion, emotion, sizeof(s_ui.emotion) - 1);
+        s_ui.emotion[sizeof(s_ui.emotion) - 1] = '\0';
+    }
+    lvgl_port_unlock();
 }
 
 void aui_set_status(const char *t)
 {
-    if (!ui_lock()) {
-        return;
+    if (!t || !*t) return;
+    if (!lvgl_port_lock(0)) return;
+    if (s_ui.root && s_ui.st_lbl) {
+        lv_label_set_text(s_ui.st_lbl, t);
     }
-    i18n_label_raw(s_ui.status, t ? t : "");
     lvgl_port_unlock();
 }

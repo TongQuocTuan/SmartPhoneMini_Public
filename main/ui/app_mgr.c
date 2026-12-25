@@ -22,6 +22,8 @@
 //   Không áp dụng khi màn xoay ngang (game) hoặc đang chuyển cảnh; object có cờ APP_MGR_NO_BACK_GESTURE
 //   (bàn phím J2ME, bản đồ, khung vẽ) chỉ nhận cử chỉ trong dải sát mép HOME_ZONE_STRICT px.
 #include "ui/app_mgr.h"
+#include "ui/dot_gfx.h"
+#include "ui/font_dot.h"
 #include "ui/font_vi.h"
 
 #include "esp_log.h"
@@ -201,17 +203,17 @@ static lv_obj_t *make_page(bool root, const char *title, lv_obj_t **content_out)
     lv_obj_remove_style_all(page);
     lv_obj_set_size(page, THEME_SCREEN_W, THEME_SCREEN_H);
     lv_obj_set_pos(page, 0, 0);
-    lv_obj_remove_flag(page, LV_OBJ_FLAG_SCROLLABLE);   // vẫn clickable: chặn chạm xuống trang dưới
+    lv_obj_remove_flag(page, LV_OBJ_FLAG_SCROLLABLE);
     if (!root) {
-        theme_add_wallpaper(page);                     // trang con đục
+        theme_add_wallpaper(page);
     }
 
     lv_obj_t *back = lv_obj_create(page);
     lv_obj_remove_style_all(back);
-    theme_apply_glass_button(back);
+    theme_apply_button(back);
     lv_obj_set_style_radius(back, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_size(back, BACK_BTN_SZ, BACK_BTN_SZ);
-    lv_obj_set_pos(back, 8, TITLE_Y + (TITLE_H - BACK_BTN_SZ) / 2);
+    lv_obj_set_pos(back, 10, TITLE_Y + (TITLE_H - BACK_BTN_SZ) / 2);
     lv_obj_remove_flag(back, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(back, 8);
@@ -219,15 +221,18 @@ static lv_obj_t *make_page(bool root, const char *title, lv_obj_t **content_out)
 
     lv_obj_t *sym = lv_label_create(back);
     lv_label_set_text(sym, LV_SYMBOL_LEFT);
-    lv_obj_set_style_text_font(sym, &font_vi_20, 0);
-    lv_obj_set_style_text_color(sym, lv_color_white(), 0);
+    lv_obj_set_style_text_font(sym, &font_vi_14, 0);
+    theme_apply_ink(sym);
     lv_obj_align(sym, LV_ALIGN_CENTER, -1, 0);
 
     lv_obj_t *lbl = lv_label_create(page);
     lv_label_set_text(lbl, title ? title : "");
-    lv_obj_set_style_text_font(lbl, &font_vi_20, 0);
-    lv_obj_set_style_text_color(lbl, lv_color_white(), 0);
-    lv_obj_align(lbl, LV_ALIGN_TOP_MID, 0, TITLE_Y + (TITLE_H - 22) / 2);
+    lv_obj_set_style_text_font(lbl, &font_dot_16, 0);
+    theme_apply_ink(lbl);
+    lv_obj_align(lbl, LV_ALIGN_TOP_MID, 0, TITLE_Y + (TITLE_H - 20) / 2);
+
+    lv_obj_t *div = dot_divider_create(page, THEME_SCREEN_W - 20);
+    lv_obj_set_pos(div, 10, CONTENT_Y - 4);
 
     lv_obj_t *content = lv_obj_create(page);
     lv_obj_remove_style_all(content);
@@ -236,7 +241,7 @@ static lv_obj_t *make_page(bool root, const char *title, lv_obj_t **content_out)
     lv_obj_set_scroll_dir(content, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(content, LV_SCROLLBAR_MODE_OFF);
     lv_obj_remove_flag(content, LV_OBJ_FLAG_SCROLL_ELASTIC);
-    lv_obj_set_style_text_color(content, lv_color_white(), 0);
+    theme_apply_ink(content);
 
     *content_out = content;
     return page;

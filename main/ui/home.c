@@ -1,412 +1,426 @@
-// SMARTPHONEMINI - Copyright (c) 2026 Xuan.NHT - GPL-3.0 (see LICENSE)
-// Màn hình chính.
-// Bố cục (240x320): thanh trạng thái 0..20 (lớp top) | lưới 2 hàng tại y=30 (cao 186)
-// | chấm chỉ trang y≈222 | dock kính 224x72 tại y=240.
-// Icon: ô 56x56 bo 16, gradient dọc nhẹ của màu app (đục → rẻ), viền 1 px trắng mờ,
-// ký hiệu trắng Montserrat 28, nhãn Montserrat 14 bên dưới (dock không có nhãn như iOS).
-// Không có object nào được tạo trong timer; mọi thứ dựng một lần trong home_init().
+// DOT OS (based on SMARTPHONEMINI, Copyright (c) 2026 Xuan.NHT, GPL-3.0)
+// Màn hình chính phong cách Nothing OS:
+//   Trang 0: Widget Hub (Clock Dot Widget + Weather Dot Widget + XiaoZhi AI Widget)
+//   Trang 1: Lưới icon Pixel Dot (Clock, Weather, XiaoZhi, Settings, Torch)
+//   Đáy màn: Chỉ báo trang chấm tròn + Dot Dock 4 nút chạm nhanh.
 #include "ui/home.h"
-#include "ui/font_vi.h"
-
-#include <string.h>
-
-#include <stdint.h>
 #include "apps/apps.h"
+#include "apps/weather.h"
+#include "sys/settings.h"
+#include "sys/timesync.h"
+#include "sys/wifi_mgr.h"
+#include "sys/xiaozhi.h"
+#include "ui/alerts.h"
 #include "ui/app_mgr.h"
+#include "ui/dot_gfx.h"
+#include "ui/font_dot.h"
+#include "ui/font_vi.h"
+#include "ui/i18n.h"
 #include "ui/kit.h"
-#include "sys/j2me_reg.h"
 #include "ui/lockscreen.h"
 #include "ui/theme.h"
 
-#define COLS            3
-#define ROWS            2
-#define PER_PAGE        (COLS * ROWS)
-#define CELL_W          80
-#define ICON_SZ         56
-#define ICON_RADIUS     16
-#define ROW_PITCH       90
-#define GRID_Y          30
-#define GRID_H          186
-#define GRID_TOP_PAD    6
-#define DOTS_Y          222
-#define DOCK_X          8
-#define DOCK_Y          240
-#define DOCK_W          224
-#define DOCK_H          72
-#define ENTER_ANIM_MS   320
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+#define SCR_W      THEME_SCREEN_W
+#define SCR_H      THEME_SCREEN_H
+#define TV_Y       (THEME_STATUSBAR_H + 4)
+#define DOCK_H     50
+#define DOTS_H     10
+#define TV_H       (SCR_H - TV_Y - DOCK_H - DOTS_H - 12)
+#define PAGES_CNT  2
 
 static lv_obj_t *s_scr;
-static lv_obj_t *s_grid;          // container (1 trang) hoặc tileview (nhiều trang); có thể NULL
-static lv_obj_t *s_dock;
-static lv_obj_t *s_dots[8];
-static int s_page_count;
-static int s_page_shown;
-static lv_style_t s_style_icon_pressed;
-static bool s_swallow_click;       // LONG_PRESSED đã xử lý → bỏ CLICKED theo sau
-static lv_obj_t *s_confirm;        // hộp xác nhận gỡ game (lớp top) hoặc NULL
-static uint32_t s_confirm_id;
-#define MAX_PAGES  ((int)(sizeof(s_dots) / sizeof(s_dots[0])))
+static lv_obj_t *s_tv;
+static lv_obj_t *s_pages[PAGES_CNT];
+static lv_obj_t *s_dots[PAGES_CNT];
+static int s_cur_page;
+static lv_timer_t *s_timer;
 
-static lv_obj_t *plain_obj(lv_obj_t *parent)
+// Widget refs (Trang 0)
+static lv_obj_t *s_w_time;
+static lv_obj_t *s_w_date;
+static lv_obj_t *s_w_alarm;
+static lv_obj_t *s_w_wicon;
+static lv_obj_t *s_w_wtemp;
+static lv_obj_t *s_w_wdesc;
+static lv_obj_t *s_w_ai_dot;
+static lv_obj_t *s_w_ai_st;
+static uint32_t s_w_ver;
+
+// Torch tile ref (Trang 1)
+static lv_obj_t *s_torch_card;
+static lv_obj_t *s_torch_icon;
+static lv_obj_t *s_torch_lbl;
+
+static void update_page_dots(void)
 {
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_remove_style_all(o);
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    return o;
+    for (int i = 0; i < PAGES_CNT; i++) {
+        if (!s_dots[i]) continue;
+        bool act = (i == s_cur_page);
+        lv_obj_set_size(s_dots[i], act ? 14 : 5, 5);
+        lv_obj_set_style_bg_color(s_dots[i], act ? theme_c_accent() : theme_c_border(), 0);
+    }
 }
 
-static void icon_clicked_cb(lv_event_t *e)
-{
-    if (s_swallow_click) {
-        s_swallow_click = false;
-        return;
-    }
-    const app_desc_t *app = (const app_desc_t *)lv_event_get_user_data(e);
-    if (app) {
-        app_mgr_open(app);
-    }
-}
-
-static void icon_pressed_cb(lv_event_t *e)
+static void tv_changed_cb(lv_event_t *e)
 {
     (void)e;
-    s_swallow_click = false;
-}
-
-static void confirm_close(void)
-{
-    if (s_confirm) {
-        lv_obj_delete_async(s_confirm);
-        s_confirm = NULL;
-    }
-}
-
-static void confirm_cancel_cb(lv_event_t *e)
-{
-    (void)e;
-    confirm_close();
-}
-
-static void confirm_ok_cb(lv_event_t *e)
-{
-    (void)e;
-    uint32_t id = s_confirm_id;
-    confirm_close();
-    j2me_reg_uninstall(id);   // gọi home_rebuild qua listener
-}
-
-static void show_uninstall_confirm(const j2me_game_t *g)
-{
-    if (s_confirm) {
-        return;
-    }
-    s_confirm_id = g->id;
-    s_confirm = lv_obj_create(lv_layer_top());
-    lv_obj_remove_style_all(s_confirm);
-    lv_obj_set_size(s_confirm, THEME_SCREEN_W, THEME_SCREEN_H);
-    lv_obj_set_style_bg_color(s_confirm, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(s_confirm, 140, 0);
-    lv_obj_remove_flag(s_confirm, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_confirm, LV_OBJ_FLAG_CLICKABLE);   // chặn chạm xuyên xuống home
-
-    lv_obj_t *card = kit_card(s_confirm);
-    lv_obj_set_width(card, 208);
-    lv_obj_set_style_pad_all(card, 14, 0);
-    lv_obj_set_style_pad_row(card, 12, 0);
-    lv_obj_center(card);
-
-    lv_obj_t *t = lv_label_create(card);
-    lv_obj_set_width(t, LV_PCT(100));
-    lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
-    lv_label_set_text_fmt(t, "Uninstall %s?", g->name);
-    lv_obj_set_style_text_font(t, &font_vi_14, 0);
-    lv_obj_set_style_text_color(t, lv_color_white(), 0);
-    lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
-
-    lv_obj_t *row = lv_obj_create(card);
-    lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t *b1 = kit_button(row, "Cancel", lv_color_black());
-    lv_obj_set_width(b1, 84);
-    lv_obj_add_event_cb(b1, confirm_cancel_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *b2 = kit_button(row, "Uninstall", THEME_RED);
-    lv_obj_set_width(b2, 84);
-    lv_obj_add_event_cb(b2, confirm_ok_cb, LV_EVENT_CLICKED, NULL);
-}
-
-static void icon_long_pressed_cb(lv_event_t *e)
-{
-    const app_desc_t *app = (const app_desc_t *)lv_event_get_user_data(e);
-    if (!app || !app->user) {
-        return;
-    }
-    s_swallow_click = true;
-    show_uninstall_confirm((const j2me_game_t *)app->user);
-}
-
-// Ô icon tâm ngang cx, đỉnh y; with_label: thêm tên bên dưới
-static void create_icon(lv_obj_t *parent, const app_desc_t *app, int32_t cx, int32_t y, bool with_label)
-{
-    lv_obj_t *tile = lv_obj_create(parent);
-    lv_obj_remove_style_all(tile);
-    lv_obj_remove_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(tile, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_size(tile, ICON_SZ, ICON_SZ);
-    lv_obj_set_pos(tile, cx - ICON_SZ / 2, y);
-    lv_obj_set_style_radius(tile, ICON_RADIUS, 0);
-    lv_obj_set_style_bg_color(tile, lv_color_lighten(app->color, 70), 0);
-    lv_obj_set_style_bg_grad_color(tile, app->color, 0);
-    lv_obj_set_style_bg_grad_dir(tile, LV_GRAD_DIR_VER, 0);
-    lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(tile, lv_color_white(), 0);
-    lv_obj_set_style_border_width(tile, 1, 0);
-    lv_obj_set_style_border_opa(tile, 70, 0);
-    lv_obj_add_style(tile, &s_style_icon_pressed, LV_STATE_PRESSED);
-    lv_obj_add_event_cb(tile, icon_clicked_cb, LV_EVENT_CLICKED, (void *)app);
-    lv_obj_add_event_cb(tile, icon_pressed_cb, LV_EVENT_PRESSED, NULL);
-    if (app->user) {
-        lv_obj_add_event_cb(tile, icon_long_pressed_cb, LV_EVENT_LONG_PRESSED, (void *)app);
-    }
-
-    if (app->icon_img) {
-        lv_obj_set_style_border_width(tile, 0, 0);
-        lv_obj_set_style_clip_corner(tile, true, 0);
-        lv_obj_t *im = lv_image_create(tile);
-        lv_image_set_src(im, app->icon_img);
-        lv_obj_set_pos(im, 0, 0);
-        lv_obj_remove_flag(im, LV_OBJ_FLAG_CLICKABLE);
-    }
-
-    lv_obj_t *glyph = app->icon_img ? NULL : lv_label_create(tile);
-    if (glyph) {
-    lv_label_set_text(glyph, app->icon ? app->icon : "?");
-    // Icon chữ ASCII dài (vd. "2048") không vừa ô với font 28
-    const char *ic = app->icon ? app->icon : "";
-    bool long_text = (unsigned char)ic[0] < 0x80 && strlen(ic) >= 3;
-    lv_obj_set_style_text_font(glyph, long_text ? &font_vi_20 : &font_vi_28, 0);
-    lv_obj_set_style_text_color(glyph, lv_color_white(), 0);
-    lv_obj_center(glyph);
-    }
-
-    if (with_label) {
-        lv_obj_t *name = lv_label_create(parent);
-        lv_label_set_text(name, app->name ? app->name : "");
-        lv_obj_set_width(name, CELL_W);
-        lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_style_text_font(name, &font_vi_14, 0);
-        lv_obj_set_style_text_color(name, lv_color_white(), 0);
-        lv_obj_set_pos(name, cx - CELL_W / 2, y + ICON_SZ + 4);
-    }
-}
-
-static int item_count(void)
-{
-    int n = app_grid_count + j2me_reg_count();
-    return n > MAX_PAGES * PER_PAGE ? MAX_PAGES * PER_PAGE : n;
-}
-
-static const app_desc_t *item_at(int i)
-{
-    if (i < app_grid_count) {
-        return app_grid[i];
-    }
-    const j2me_game_t *g = j2me_reg_get(i - app_grid_count);
-    return g ? j2me_app_for(g) : NULL;
-}
-
-static void fill_page(lv_obj_t *page, int first)
-{
-    int total = item_count();
-    for (int i = 0; i < PER_PAGE && first + i < total; i++) {
-        const app_desc_t *app = item_at(first + i);
-        if (!app) {
-            continue;
+    lv_obj_t *act = lv_tileview_get_tile_active(s_tv);
+    for (int i = 0; i < PAGES_CNT; i++) {
+        if (s_pages[i] == act) {
+            s_cur_page = i;
+            break;
         }
-        int col = i % COLS;
-        int row = i / COLS;
-        create_icon(page, app, CELL_W / 2 + col * CELL_W, GRID_TOP_PAD + row * ROW_PITCH, true);
     }
+    update_page_dots();
 }
 
-static void set_dot(int idx)
+static void open_app_cb(lv_event_t *e)
 {
-    if (idx == s_page_shown || idx < 0 || idx >= s_page_count) {
-        return;
-    }
-    if (s_page_shown >= 0) {
-        lv_obj_set_style_bg_opa(s_dots[s_page_shown], 100, 0);
-    }
-    lv_obj_set_style_bg_opa(s_dots[idx], LV_OPA_COVER, 0);
-    s_page_shown = idx;
+    const app_desc_t *app = lv_event_get_user_data(e);
+    if (app) app_mgr_open(app);
 }
 
-static void tileview_changed_cb(lv_event_t *e)
+static void sync_torch_tile(void)
 {
-    lv_obj_t *tv = lv_event_get_current_target(e);
-    lv_obj_t *tile = lv_tileview_get_tile_active(tv);
-    if (tile) {
-        set_dot((int)lv_obj_get_index(tile));
-    }
+    if (!s_torch_card) return;
+    bool on = torch_is_on();
+    const dot_palette_t *p = theme_pal();
+    lv_obj_set_style_bg_color(s_torch_card, lv_color_hex(on ? p->accent_hex : p->surface_hex), 0);
+    lv_obj_set_style_border_color(s_torch_card, lv_color_hex(on ? p->accent_hex : p->border_hex), 0);
+    dot_icon_set_inverted(s_torch_icon, on);
+    lv_obj_set_style_text_color(s_torch_lbl, lv_color_hex(on ? p->on_accent_hex : p->ink_hex), 0);
 }
 
-static void build_grid(void)
+static void torch_tile_cb(lv_event_t *e)
 {
-    s_page_count = 0;
-    s_page_shown = -1;
-    int total = item_count();
-    if (total <= 0) {
-        s_grid = NULL;   // chỉ có dock
-        return;
-    }
-    s_page_count = (total + PER_PAGE - 1) / PER_PAGE;
+    (void)e;
+    torch_set(!torch_is_on());
+    sync_torch_tile();
+}
 
-    if (s_page_count == 1) {
-        s_grid = plain_obj(s_scr);
-        lv_obj_set_size(s_grid, THEME_SCREEN_W, GRID_H);
-        lv_obj_set_pos(s_grid, 0, GRID_Y);
-        fill_page(s_grid, 0);
-        return;
+static void sync_widgets(void)
+{
+    if (!s_scr || lv_screen_active() != s_scr || lockscreen_is_active()) return;
+
+    // 1. Clock Widget
+    char tb[16], db[40];
+    if (timesync_is_valid()) {
+        time_t now = time(NULL);
+        struct tm tm;
+        localtime_r(&now, &tm);
+        kit_format_time(tb, sizeof(tb), &tm, false);
+        i18n_date(db, sizeof(db), &tm, I18N_DATE_SHORT);
+    } else {
+        strcpy(tb, "--:--");
+        strcpy(db, TR("No sync"));
+    }
+    if (strcmp(lv_label_get_text(s_w_time), tb) != 0) lv_label_set_text(s_w_time, tb);
+    if (strcmp(lv_label_get_text(s_w_date), db) != 0) lv_label_set_text(s_w_date, db);
+
+    // Next active alarm badge
+    int cnt = alarm_count();
+    char ab[24] = "";
+    for (int i = 0; i < cnt; i++) {
+        alarm_t a = alarm_get(i);
+        if (a.enabled) {
+            snprintf(ab, sizeof(ab), "● %02u:%02u", a.hour, a.min);
+            break;
+        }
+    }
+    if (!ab[0]) {
+        char tz[12];
+        timesync_format_tz(settings_get_tz_offset_min(), tz, sizeof(tz));
+        snprintf(ab, sizeof(ab), "%s", tz);
+    }
+    if (strcmp(lv_label_get_text(s_w_alarm), ab) != 0) lv_label_set_text(s_w_alarm, ab);
+
+    // 2. Weather Widget
+    weather_refresh(30u * 60u * 1000u);
+    weather_now_t w;
+    if (weather_get_now(&w, NULL)) {
+        uint32_t v = weather_version();
+        if (v != s_w_ver) {
+            s_w_ver = v;
+            dot_icon_set_id(s_w_wicon, dot_icon_for_wmo(w.code));
+            char wb[12];
+            snprintf(wb, sizeof(wb), "%d°", w.temp);
+            lv_label_set_text(s_w_wtemp, wb);
+            lv_label_set_text(s_w_wdesc, TR(weather_text(w.code)));
+        }
     }
 
-    // Nhiều trang: tileview vuốt ngang có snap
-    s_grid = lv_tileview_create(s_scr);
-    lv_obj_set_size(s_grid, THEME_SCREEN_W, GRID_H);
-    lv_obj_set_pos(s_grid, 0, GRID_Y);
-    lv_obj_set_style_bg_opa(s_grid, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(s_grid, 0, 0);
-    lv_obj_set_style_pad_all(s_grid, 0, 0);
-    lv_obj_set_scrollbar_mode(s_grid, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_remove_flag(s_grid, LV_OBJ_FLAG_SCROLL_ELASTIC);
-    lv_obj_add_event_cb(s_grid, tileview_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
-
-    for (int p = 0; p < s_page_count; p++) {
-        lv_dir_t dir = LV_DIR_NONE;
-        if (p > 0) dir |= LV_DIR_LEFT;
-        if (p < s_page_count - 1) dir |= LV_DIR_RIGHT;
-        lv_obj_t *tile = lv_tileview_add_tile(s_grid, (uint8_t)p, 0, dir);
-        lv_obj_set_style_bg_opa(tile, LV_OPA_TRANSP, 0);
-        lv_obj_set_style_pad_all(tile, 0, 0);
-        lv_obj_set_scrollbar_mode(tile, LV_SCROLLBAR_MODE_OFF);
-        lv_obj_remove_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
-        fill_page(tile, p * PER_PAGE);
+    // 3. XiaoZhi Widget
+    xz_state_t st = xz_get_state();
+    bool wifi_ok = (wifi_mgr_get_state() == WIFI_MGR_CONNECTED);
+    const char *st_txt = !wifi_ok ? "Offline"
+                       : st == XZ_ST_LISTENING ? "Listening"
+                       : st == XZ_ST_SPEAKING  ? "Speaking"
+                       : st == XZ_ST_THINKING  ? "Thinking"
+                       : "Ready";
+    if (strcmp(lv_label_get_text(s_w_ai_st), TR(st_txt)) != 0) {
+        lv_label_set_text(s_w_ai_st, st_txt);
     }
+    lv_obj_set_style_bg_color(s_w_ai_dot, wifi_ok ? (st != XZ_ST_IDLE ? theme_c_accent() : theme_c_good())
+                                                  : theme_c_muted(), 0);
+    sync_torch_tile();
+}
 
-    // Chấm chỉ trang (6x6, cách 6 px)
-    const int dot = 6, gap = 6;
-    int total_w = s_page_count * dot + (s_page_count - 1) * gap;
-    int x0 = (THEME_SCREEN_W - total_w) / 2;
-    for (int p = 0; p < s_page_count; p++) {
-        lv_obj_t *d = plain_obj(s_scr);
-        lv_obj_set_size(d, dot, dot);
-        lv_obj_set_pos(d, x0 + p * (dot + gap), DOTS_Y);
-        lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_color(d, lv_color_white(), 0);
-        lv_obj_set_style_bg_opa(d, 100, 0);
-        s_dots[p] = d;
-    }
-    set_dot(0);
+static void timer_cb(lv_timer_t *t)
+{
+    (void)t;
+    sync_widgets();
+}
+
+static void on_theme_change(void)
+{
+    update_page_dots();
+    sync_torch_tile();
+    sync_widgets();
+}
+
+static void build_widgets_page(lv_obj_t *pg)
+{
+    // --- 1. CLOCK WIDGET (full-width 216 x 96) ---
+    lv_obj_t *clk = lv_obj_create(pg);
+    lv_obj_remove_style_all(clk);
+    theme_apply_button(clk);
+    lv_obj_set_style_radius(clk, 12, 0);
+    lv_obj_set_size(clk, 216, 96);
+    lv_obj_set_pos(clk, 12, 6);
+    lv_obj_set_style_pad_all(clk, 12, 0);
+    lv_obj_remove_flag(clk, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(clk, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(clk, open_app_cb, LV_EVENT_CLICKED, (void *)&app_clock);
+
+    // Top row inside clock widget: Date (left) + Alarm/TZ badge (right)
+    s_w_date = lv_label_create(clk);
+    lv_obj_set_style_text_font(s_w_date, &font_vi_12, 0);
+    theme_apply_muted(s_w_date);
+    lv_obj_align(s_w_date, LV_ALIGN_TOP_LEFT, 0, 0);
+    lv_label_set_text(s_w_date, "--");
+
+    s_w_alarm = lv_label_create(clk);
+    lv_obj_set_style_text_font(s_w_alarm, &font_vi_12, 0);
+    theme_apply_accent_text(s_w_alarm);
+    lv_obj_align(s_w_alarm, LV_ALIGN_TOP_RIGHT, 0, 0);
+    lv_label_set_text(s_w_alarm, "UTC+7");
+
+    s_w_time = lv_label_create(clk);
+    lv_obj_set_style_text_font(s_w_time, &font_dot_48, 0);
+    theme_apply_ink(s_w_time);
+    lv_obj_align(s_w_time, LV_ALIGN_BOTTOM_LEFT, 0, 4);
+    lv_label_set_text(s_w_time, "--:--");
+
+    // --- 2. WEATHER WIDGET (left 104 x 114) ---
+    lv_obj_t *wcard = lv_obj_create(pg);
+    lv_obj_remove_style_all(wcard);
+    theme_apply_button(wcard);
+    lv_obj_set_style_radius(wcard, 12, 0);
+    lv_obj_set_size(wcard, 104, 114);
+    lv_obj_set_pos(wcard, 12, 110);
+    lv_obj_set_style_pad_all(wcard, 10, 0);
+    lv_obj_remove_flag(wcard, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(wcard, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(wcard, open_app_cb, LV_EVENT_CLICKED, (void *)&app_weather);
+
+    lv_obj_t *wt = lv_label_create(wcard);
+    lv_obj_set_style_text_font(wt, &font_vi_12, 0);
+    theme_apply_muted(wt);
+    lv_label_set_text(wt, "Weather");
+    lv_obj_align(wt, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    s_w_wicon = dot_icon_create(wcard, DOT_ICON_PARTLY, 28);
+    lv_obj_align(s_w_wicon, LV_ALIGN_TOP_RIGHT, 0, 14);
+
+    s_w_wtemp = lv_label_create(wcard);
+    lv_obj_set_style_text_font(s_w_wtemp, &font_dot_24, 0);
+    theme_apply_ink(s_w_wtemp);
+    lv_label_set_text(s_w_wtemp, "--°");
+    lv_obj_align(s_w_wtemp, LV_ALIGN_BOTTOM_LEFT, 0, -16);
+
+    s_w_wdesc = lv_label_create(wcard);
+    lv_obj_set_style_text_font(s_w_wdesc, &font_vi_12, 0);
+    theme_apply_muted(s_w_wdesc);
+    lv_label_set_long_mode(s_w_wdesc, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_width(s_w_wdesc, 84);
+    lv_label_set_text(s_w_wdesc, "Tap to sync");
+    lv_obj_align(s_w_wdesc, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+
+    // --- 3. XIAOZHI AI WIDGET (right 104 x 114) ---
+    lv_obj_t *acard = lv_obj_create(pg);
+    lv_obj_remove_style_all(acard);
+    theme_apply_button(acard);
+    lv_obj_set_style_radius(acard, 12, 0);
+    lv_obj_set_size(acard, 104, 114);
+    lv_obj_set_pos(acard, 124, 110);
+    lv_obj_set_style_pad_all(acard, 10, 0);
+    lv_obj_remove_flag(acard, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(acard, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(acard, open_app_cb, LV_EVENT_CLICKED, (void *)&app_assistant);
+
+    lv_obj_t *at = lv_label_create(acard);
+    lv_obj_set_style_text_font(at, &font_vi_12, 0);
+    theme_apply_muted(at);
+    lv_label_set_text(at, "XiaoZhi");
+    lv_obj_align(at, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    s_w_ai_dot = lv_obj_create(acard);
+    lv_obj_remove_style_all(s_w_ai_dot);
+    lv_obj_set_size(s_w_ai_dot, 7, 7);
+    lv_obj_set_style_radius(s_w_ai_dot, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(s_w_ai_dot, LV_OPA_COVER, 0);
+    lv_obj_align(s_w_ai_dot, LV_ALIGN_TOP_RIGHT, 0, 3);
+
+    lv_obj_t *ai_ic = dot_icon_create(acard, DOT_ICON_AI, 40);
+    lv_obj_align(ai_ic, LV_ALIGN_CENTER, 0, 2);
+
+    s_w_ai_st = lv_label_create(acard);
+    lv_obj_set_style_text_font(s_w_ai_st, &font_vi_12, 0);
+    theme_apply_ink(s_w_ai_st);
+    lv_label_set_text(s_w_ai_st, "Ready");
+    lv_obj_align(s_w_ai_st, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+}
+
+static lv_obj_t *make_grid_tile(lv_obj_t *pg, int col, int row, dot_icon_id_t icon_id,
+                                const char *title, lv_event_cb_t cb, void *user,
+                                lv_obj_t **icon_out, lv_obj_t **lbl_out)
+{
+    // 2 cột x 3 hàng: 104 x 68, gap 8
+    int x = 12 + col * 112;
+    int y = 6 + row * 74;
+    lv_obj_t *c = lv_obj_create(pg);
+    lv_obj_remove_style_all(c);
+    theme_apply_button(c);
+    lv_obj_set_style_radius(c, 12, 0);
+    lv_obj_set_size(c, 104, 68);
+    lv_obj_set_pos(c, x, y);
+    lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+    if (cb) lv_obj_add_event_cb(c, cb, LV_EVENT_CLICKED, user);
+
+    lv_obj_t *ic = dot_icon_create(c, icon_id, 28);
+    lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 10);
+
+    lv_obj_t *l = lv_label_create(c);
+    lv_obj_set_style_text_font(l, &font_vi_12, 0);
+    theme_apply_ink(l);
+    lv_label_set_text(l, title);
+    lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -8);
+
+    if (icon_out) *icon_out = ic;
+    if (lbl_out)  *lbl_out = l;
+    return c;
+}
+
+static void build_grid_page(lv_obj_t *pg)
+{
+    make_grid_tile(pg, 0, 0, DOT_ICON_CLOCK,    "Clock",     open_app_cb, (void *)&app_clock,     NULL, NULL);
+    make_grid_tile(pg, 1, 0, DOT_ICON_WEATHER,  "Weather",   open_app_cb, (void *)&app_weather,   NULL, NULL);
+    make_grid_tile(pg, 0, 1, DOT_ICON_AI,       "Assistant", open_app_cb, (void *)&app_assistant, NULL, NULL);
+    make_grid_tile(pg, 1, 1, DOT_ICON_SETTINGS, "Settings",  open_app_cb, (void *)&app_settings,  NULL, NULL);
+    s_torch_card = make_grid_tile(pg, 0, 2, DOT_ICON_TORCH, "Torch", torch_tile_cb, NULL,
+                                  &s_torch_icon, &s_torch_lbl);
+
+    // Ô thông tin thương hiệu DOT OS góc phải dưới (không clickable — thẩm mỹ TE/Nothing)
+    lv_obj_t *badge = lv_obj_create(pg);
+    lv_obj_remove_style_all(badge);
+    theme_apply_card(badge);
+    lv_obj_set_style_radius(badge, 12, 0);
+    lv_obj_set_size(badge, 104, 68);
+    lv_obj_set_pos(badge, 124, 6 + 2 * 74);
+    lv_obj_remove_flag(badge, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *brand = lv_label_create(badge);
+    lv_obj_set_style_text_font(brand, &font_dot_16, 0);
+    theme_apply_ink(brand);
+    lv_label_set_text(brand, "DOT OS");
+    lv_obj_align(brand, LV_ALIGN_CENTER, 0, -8);
+
+    lv_obj_t *ver = lv_label_create(badge);
+    lv_obj_set_style_text_font(ver, &font_vi_12, 0);
+    theme_apply_accent_text(ver);
+    lv_label_set_text(ver, "v1.0.0");
+    lv_obj_align(ver, LV_ALIGN_CENTER, 0, 12);
 }
 
 static void build_dock(void)
 {
-    s_dock = plain_obj(s_scr);
-    theme_apply_glass(s_dock);
-    lv_obj_set_style_radius(s_dock, 24, 0);
-    lv_obj_set_size(s_dock, DOCK_W, DOCK_H);
-    lv_obj_set_pos(s_dock, DOCK_X, DOCK_Y);
+    lv_obj_t *dock = lv_obj_create(s_scr);
+    lv_obj_remove_style_all(dock);
+    theme_apply_card(dock);
+    lv_obj_set_style_radius(dock, 16, 0);
+    lv_obj_set_size(dock, 216, DOCK_H);
+    lv_obj_align(dock, LV_ALIGN_BOTTOM_MID, 0, -8);
+    lv_obj_set_flex_flow(dock, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(dock, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(dock, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 
-    // 3 icon cách đều: khoảng trống = (224 - 3*56) / 4 = 14
-    const int32_t gap = (DOCK_W - 3 * ICON_SZ) / 4;
-    const int32_t top = (DOCK_H - ICON_SZ) / 2;
-    for (int i = 0; i < 3; i++) {
-        if (!app_dock[i]) {
-            continue;
-        }
-        int32_t cx = gap + ICON_SZ / 2 + i * (ICON_SZ + gap);
-        // Toạ độ con tính trong vùng nội dung của dock (dock không có padding;
-        // viền 1 px bù bằng -1 để icon cân giữa tuyệt đối)
-        create_icon(s_dock, app_dock[i], cx - 1, top - 1, false);
-    }
-}
+    static const dot_icon_id_t k_dock_icons[4] = {
+        DOT_ICON_CLOCK, DOT_ICON_WEATHER, DOT_ICON_AI, DOT_ICON_SETTINGS
+    };
+    for (int i = 0; i < 4; i++) {
+        lv_obj_t *btn = lv_obj_create(dock);
+        lv_obj_remove_style_all(btn);
+        lv_obj_set_size(btn, 42, 42);
+        lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(btn, theme_c_surface_hi(), LV_STATE_PRESSED);
+        lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, LV_STATE_PRESSED);
+        lv_obj_remove_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(btn, open_app_cb, LV_EVENT_CLICKED, (void *)app_core[i]);
 
-// ---- Hiệu ứng vào (sau khi mở khoá): lưới + dock "nổi lên" bằng translate_y ----
-static void anim_translate_y_cb(void *obj, int32_t v)
-{
-    lv_obj_set_style_translate_y((lv_obj_t *)obj, v, 0);
-}
-
-static void start_rise(lv_obj_t *obj, int32_t from, uint32_t delay)
-{
-    if (!obj) {
-        return;
-    }
-    lv_anim_delete(obj, anim_translate_y_cb);
-    lv_obj_set_style_translate_y(obj, from, 0);
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, obj);
-    lv_anim_set_exec_cb(&a, anim_translate_y_cb);
-    lv_anim_set_values(&a, from, 0);
-    lv_anim_set_duration(&a, ENTER_ANIM_MS);
-    lv_anim_set_delay(&a, delay);
-    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
-    lv_anim_start(&a);
-}
-
-static void screen_load_cb(lv_event_t *e)
-{
-    (void)e;
-    if (lockscreen_is_active()) {   // đang nạp từ màn khoá → hiệu ứng mở khoá
-        start_rise(s_grid, 40, 0);
-        start_rise(s_dock, 40, 40);
-    }
-}
-
-int home_page_count(void)
-{
-    return s_page_count;
-}
-
-void home_rebuild(void)
-{
-    if (!s_scr) {
-        return;
-    }
-    int keep = s_page_shown < 0 ? 0 : s_page_shown;
-    if (s_grid) {
-        lv_obj_delete(s_grid);
-        s_grid = NULL;
-    }
-    for (int p = 0; p < MAX_PAGES; p++) {
-        if (s_dots[p]) {
-            lv_obj_delete(s_dots[p]);
-            s_dots[p] = NULL;
-        }
-    }
-    s_swallow_click = false;
-    build_grid();
-    if (s_page_count > 1 && keep > 0 && keep < s_page_count) {
-        home_set_page(keep, false);
-        set_dot(keep);
+        lv_obj_t *ic = dot_icon_create(btn, k_dock_icons[i], 24);
+        lv_obj_center(ic);
     }
 }
 
 void home_init(void)
 {
-    if (s_scr) {
-        return;
-    }
-    lv_style_init(&s_style_icon_pressed);
-    lv_style_set_bg_opa(&s_style_icon_pressed, 150);       // ô icon mờ đi khi bấm (như iOS)
-    lv_style_set_border_opa(&s_style_icon_pressed, 160);
+    if (s_scr) return;
 
     s_scr = theme_create_screen();
-    lv_obj_add_event_cb(s_scr, screen_load_cb, LV_EVENT_SCREEN_LOAD_START, NULL);
-    build_grid();
+
+    s_tv = lv_tileview_create(s_scr);
+    lv_obj_remove_style_all(s_tv);
+    lv_obj_set_pos(s_tv, 0, TV_Y);
+    lv_obj_set_size(s_tv, SCR_W, TV_H);
+    lv_obj_set_scrollbar_mode(s_tv, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_remove_flag(s_tv, LV_OBJ_FLAG_SCROLL_ELASTIC);
+    lv_obj_add_event_cb(s_tv, tv_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    for (int i = 0; i < PAGES_CNT; i++) {
+        s_pages[i] = lv_tileview_add_tile(s_tv, (uint8_t)i, 0, LV_DIR_HOR);
+        lv_obj_remove_style_all(s_pages[i]);
+        lv_obj_remove_flag(s_pages[i], LV_OBJ_FLAG_SCROLLABLE);
+    }
+
+    build_widgets_page(s_pages[0]);
+    build_grid_page(s_pages[1]);
+
+    // Chấm chỉ báo trang
+    lv_obj_t *dots_row = lv_obj_create(s_scr);
+    lv_obj_remove_style_all(dots_row);
+    lv_obj_set_size(dots_row, LV_SIZE_CONTENT, DOTS_H);
+    lv_obj_set_flex_flow(dots_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(dots_row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(dots_row, 6, 0);
+    lv_obj_align(dots_row, LV_ALIGN_BOTTOM_MID, 0, -(DOCK_H + 12));
+    for (int i = 0; i < PAGES_CNT; i++) {
+        s_dots[i] = lv_obj_create(dots_row);
+        lv_obj_remove_style_all(s_dots[i]);
+        lv_obj_set_style_radius(s_dots[i], LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(s_dots[i], LV_OPA_COVER, 0);
+    }
+    update_page_dots();
+
     build_dock();
+    theme_add_listener(on_theme_change);
+    s_timer = lv_timer_create(timer_cb, 1000, NULL);
+    sync_widgets();
 }
 
 lv_obj_t *home_screen(void)
@@ -414,9 +428,20 @@ lv_obj_t *home_screen(void)
     return s_scr;
 }
 
+void home_rebuild(void)
+{
+    sync_widgets();
+}
+
+int home_page_count(void)
+{
+    return PAGES_CNT;
+}
+
 void home_set_page(int page, bool animate)
 {
-    if (s_page_count > 1 && s_grid && page >= 0 && page < s_page_count) {
-        lv_tileview_set_tile_by_index(s_grid, (uint32_t)page, 0, animate ? LV_ANIM_ON : LV_ANIM_OFF);
-    }
+    if (!s_tv || page < 0 || page >= PAGES_CNT) return;
+    s_cur_page = page;
+    lv_tileview_set_tile_by_index(s_tv, (uint32_t)page, 0, animate ? LV_ANIM_ON : LV_ANIM_OFF);
+    update_page_dots();
 }
