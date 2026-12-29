@@ -1,5 +1,5 @@
-// SMARTPHONEMINI - Copyright (c) 2026 Xuan.NHT - GPL-3.0 (see LICENSE)
-// Bộ widget dùng chung cho các app (kính, nút, bàn phím, định dạng giờ theo cài đặt 12/24h).
+// DOT OS (based on SMARTPHONEMINI, Copyright (c) 2026 Xuan.NHT, GPL-3.0)
+// Bộ widget thống nhất phong cách Nothing OS / Teenage Engineering Dot-Matrix.
 #pragma once
 
 #include <stdbool.h>
@@ -11,24 +11,35 @@
 extern "C" {
 #endif
 
-// Thẻ kính bo 16, rộng 100 %, flex cột, không cuộn.
+// Thẻ Dot-Matrix (nền surface, viền 1px border, bo 10, rộng 100%, flex cột, không cuộn)
 lv_obj_t *kit_card(lv_obj_t *parent);
-// Nút pill cao 36; bg đục, hoặc lv_color_black() = kính.
+
+// Nhãn tiêu đề nhóm uppercase kiểu Nothing/TE ("● APPEARANCE")
+lv_obj_t *kit_section_label(lv_obj_t *parent, const char *txt);
+
+// Nút DOT OS cao 36; bg = lv_color_black() -> nút viền dot thường; khác -> nút màu đặc
 lv_obj_t *kit_button(lv_obj_t *parent, const char *txt, lv_color_t bg);
-// Nút kính tròn 34 px trên thanh tiêu đề của trang chứa content (căn phải).
+// Nút nhấn nổi bật dùng màu accent động theo palette hiện tại
+lv_obj_t *kit_accent_button(lv_obj_t *parent, const char *txt);
+
+// Nút hành động vuông bo nhẹ 32x32 trên thanh tiêu đề (căn phải)
 lv_obj_t *kit_title_button(lv_obj_t *content, const char *sym, lv_color_t color, lv_event_cb_t cb, void *user);
-// Style bàn phím kính tối (như Notes).
+
+// Công tắc bật/tắt tròn kiểu Nothing OS (đỏ accent khi ON)
+lv_obj_t *kit_dot_switch(lv_obj_t *parent);
+
+// Bàn phím phẳng theo palette + gõ Tiếng Việt Telex
 void kit_style_keyboard(lv_obj_t *kb);
-// 24h: "14:05" / "14:05:09"; 12h: "2:05 PM" / "2:05:09 PM" (theo settings_get_24h()).
+
+// Định dạng giờ theo cài đặt 12h/24h
 void kit_format_time(char *buf, size_t n, const struct tm *tm, bool seconds);
 
-// Thanh pill ngang cao 30 px kieu Control Center (nen trang opa 64, phan chon trang opa 230,
-// khong knob, icon `sym` ben trai). Dung chung cho do sang va am luong.
+// Thanh trượt chấm ngang kiểu TE/Nothing (cao 30 px) cho độ sáng & âm lượng
 lv_obj_t *kit_pill_slider(lv_obj_t *parent, int32_t w, const char *sym, int32_t min, int32_t max);
-// Thanh am luong (0..100): keo -> audio_set_volume ngay, tha -> settings_set_volume; icon MUTE khi 0.
 lv_obj_t *kit_volume_slider(lv_obj_t *parent, int32_t w);
-// Dong bo gia tri + icon tu audio_get_volume() (khi am luong doi o cho khac).
 void kit_volume_slider_sync(lv_obj_t *slider);
+// Cập nhật lại màu thanh trượt sau khi đổi palette
+void kit_slider_refresh_style(lv_obj_t *slider);
 
 #ifdef __cplusplus
 }

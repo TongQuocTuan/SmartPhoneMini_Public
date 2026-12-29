@@ -21,6 +21,7 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
 # LVGL
 CONFIG_LV_COLOR_DEPTH_16=y
+CONFIG_LV_FONT_MONTSERRAT_12=y
 CONFIG_LV_FONT_MONTSERRAT_14=y
 CONFIG_LV_FONT_MONTSERRAT_20=y
 
@@ -30,79 +31,46 @@ CONFIG_ESP32S3_DATA_CACHE_64KB=y
 CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
 CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
 CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
-# Code + hang so chay tu flash (khong chep ~2.8 MB sang PSRAM): them PSRAM cho game J2ME.
-# Ghi/doc flash noi se tat cache: task stack PSRAM khong duoc dung SPIFFS/NVS (assert).
-# CONFIG_SPIRAM_FETCH_INSTRUCTIONS is not set
-# CONFIG_SPIRAM_RODATA is not set
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 
 # LVGL hieu nang
 CONFIG_LV_DEF_REFR_PERIOD=10
 CONFIG_LV_USE_CUSTOM_MALLOC=y
-CONFIG_LV_USE_LODEPNG=y
-CONFIG_LV_USE_QRCODE=y
 CONFIG_LV_USE_CLIB_STRING=y
 CONFIG_LV_USE_CLIB_SPRINTF=y
-# =n: chi code ve LVGL dung that nam o IRAM (components/board/lvgl_iram.lf), con lai ra flash (~57 KB)
 CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM=n
-CONFIG_LV_FONT_MONTSERRAT_28=y
-CONFIG_LV_FONT_MONTSERRAT_48=y
 CONFIG_LV_USE_SYSMON=y
-# Dat =y de xem FPS/CPU tren man hinh
 CONFIG_LV_USE_PERF_MONITOR=n
 
-# HTTPS (Weather): bundle chung chi goc pho bien cho esp_crt_bundle_attach
+# HTTPS (Weather + XiaoZhi): bundle chung chi goc
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
 
-# Giai phong RAM noi (do: con 23 KB free / 14 KB min truoc khi chinh)
+# Giai phong RAM noi
 CONFIG_ESP_WIFI_IRAM_OPT=n
 CONFIG_ESP_WIFI_RX_IRAM_OPT=n
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=y
-# TRY_ALLOCATE_WIFI_LWIP doi mac dinh sang TX tinh 16 buffer (RAM noi) -> ghim lai TX dong
 CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER=y
 CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=32
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6
 CONFIG_ESP_WIFI_RX_BA_WIN=6
-# Game mang J2ME (Avatar dong nguoi): cua so/bo dem TCP 5.7 KB va hang nhan 6 doan qua nho
-# (lwIP o PSRAM nen khong ton RAM noi)
-CONFIG_LWIP_TCP_SND_BUF_DEFAULT=16384
-CONFIG_LWIP_TCP_WND_DEFAULT=16384
-CONFIG_LWIP_TCP_RECVMBOX_SIZE=32
 
-# Cache mat na bo goc: UI dung >4 ban kinh khac nhau (16/18/20/24/circle...)
+# Cache mat na bo goc
 CONFIG_LV_DRAW_SW_CIRCLE_CACHE_SIZE=16
 
-# Chuyen canh bang anh chup (app_mgr)
+# Chuyen canh bang anh chup (app_mgr, ctrlcenter)
 CONFIG_LV_USE_SNAPSHOT=y
 
-# Font nho cho nhan FPS (ui/fps.c)
-CONFIG_LV_FONT_MONTSERRAT_12=y
-
-# The nho FAT: ten dai UTF-8, bo dem LFN tren heap (PSRAM)
-CONFIG_FATFS_LFN_HEAP=y
-CONFIG_FATFS_MAX_LFN=255
-CONFIG_FATFS_API_ENCODING_UTF_8=y
-CONFIG_FATFS_ALLOC_PREFER_EXTRAM=y
-
-# Wi-Fi Transfer: URI dai hon cho ten file UTF-8 (ma hoa %XX), bo dem scratch httpd +512 B khi chay
-CONFIG_HTTPD_MAX_URI_LEN=1024
-CONFIG_FATFS_SECTOR_512=y
-
-# ham khong goi tu ISR ra flash (task bi treo khi cache tat nen an toan); ~15 KB IRAM -> heap noi
+# Ham khong goi tu ISR ra flash -> them RAM noi
 CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
 CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
-# HEAP_PLACE_FUNCTION_INTO_FLASH thu: -0.8 ms/khung (LVGL cap phat nhieu, TLSF chay tu flash) -> giu IRAM
 
-# stack task he thong (RAM noi) theo high-water do duoc: esp_timer dung ~1 KB,
-# tiT ~1.2 KB, Tmr Svc ~0.7 KB -> van con >= 0.8 KB du phong
+# Stack task he thong (RAM noi)
 CONFIG_ESP_TIMER_TASK_STACK_SIZE=2560
 CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=2560
 CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH=1536
-# sys_evt (2304) chi con ~120 B trong khi Wi-Fi da ket noi (handler got-IP/SNTP) -> them 768 B
 CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=3072
-# app_main can them stack: inflate jar ~2 KB tren stack. Task main tu xoa khi app_main tra ve nen chi ton RAM luc boot.
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144

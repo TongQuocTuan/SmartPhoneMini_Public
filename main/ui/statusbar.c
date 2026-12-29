@@ -1,11 +1,10 @@
-// SMARTPHONEMINI - Copyright (c) 2026 Xuan.NHT - GPL-3.0 (see LICENSE)
-// Thanh trạng thái trên lv_layer_top(). Tất cả đối tượng tạo MỘT lần trong statusbar_init();
-// timer 1 s chỉ so sánh giá trị và đổi text/style khi khác (tránh invalidate vô ích —
-// lớp top được vẽ chồng lên mọi màn nên càng ít vùng bẩn càng tốt).
+// DOT OS (based on SMARTPHONEMINI, Copyright (c) 2026 Xuan.NHT, GPL-3.0)
+// Thanh trạng thái Dot-Matrix: trái giờ mono, giữa chấm AI, phải Wi-Fi 3 chấm + Pin %.
 #include "ui/statusbar.h"
 #include "ui/font_vi.h"
-
 #include "ui/kit.h"
+#include "ui/lockscreen.h"
+#include "ui/theme.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -13,319 +12,227 @@
 #include "board.h"
 #include "sys/timesync.h"
 #include "sys/wifi_mgr.h"
-#include "ui/lockscreen.h"
-#include "ui/theme.h"
-
-#define BAT_FRAME_W   22
-#define BAT_FRAME_H   10
-#define BAT_FILL_MAX  (BAT_FRAME_W - 4)
+#include "sys/xiaozhi.h"
 
 static lv_obj_t *s_bar;
 static lv_obj_t *s_time;
-static lv_obj_t *s_wifi_dot;      // bieu tuong Wi-Fi gop song: cham + 3 vong cung
-static lv_obj_t *s_wifi_arc[3];
-static lv_obj_t *s_pct;
-static lv_obj_t *s_music;       // icon nhac (giua thanh)
-static lv_obj_t *s_xfer;        // icon Wi-Fi Transfer chay nen (dau nhom phai)
-static lv_obj_t *s_music_touch; // vung cham, tren dai Control Center
-static bool s_bar_visible = true;
-static lv_obj_t *s_bat_fill;
+static lv_obj_t *s_ai_dot;
+static lv_obj_t *s_wifi_dots;
+static lv_obj_t *s_bat_pct;
+static lv_obj_t *s_bat_gauge;
 static lv_timer_t *s_timer;
 
-// Bộ nhớ đệm giá trị đang hiển thị (-1/""= chưa có)
-static char s_time_str[16];
-static int s_time_hidden = -1;
-static int s_bars_shown = -1;
-static int s_bat_shown = -2;       // -1 = lỗi đo
-static int s_bat_ema_x16 = -1;     // trung bình trượt ×16 (lọc nhiễu ADC)
-static bool s_bat_low_shown;
+static bool s_ai_active;
+static bool s_ai_blink;
+static int s_wifi_bars = -1;
+static int s_bat_ema = -1;
+static int s_bat_shown = -2;
+static char s_time_cache[16];
 
-#define WIFI_DIM  70      // vach chua dat muc song (mo)
-
-static lv_obj_t *plain_obj(lv_obj_t *parent)
+static void wifi_draw_cb(lv_event_t *e)
 {
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_remove_style_all(o);
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    return o;
+    lv_obj_t *obj = lv_event_get_target_obj(e);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t coords;
+    lv_obj_get_coords(obj, &coords);
+
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.radius = LV_RADIUS_CIRCLE;
+    dsc.bg_opa = LV_OPA_COVER;
+    dsc.border_width = 0;
+
+    lv_color_t c_on  = theme_c_ink();
+    lv_color_t c_off = theme_c_border();
+    int bars = s_wifi_bars;
+
+    // 3 cột chấm tăng dần (1, 2, 3 chấm theo cường độ sóng)
+    for (int col = 0; col < 3; col++) {
+        bool lit = (bars > col);
+        dsc.bg_color = lit ? c_on : c_off;
+        int dots = col + 1;
+        for (int d = 0; d < dots; d++) {
+            int32_t x = coords.x1 + col * 5;
+            int32_t y = coords.y2 - 2 - d * 4;
+            lv_area_t a = {x, y, x + 2, y + 2};
+            lv_draw_rect(layer, &dsc, &a);
+        }
+    }
 }
 
-static void update_time(void)
+static void bat_draw_cb(lv_event_t *e)
 {
-    bool hide = lockscreen_is_active();   // màn khoá đã có đồng hồ lớn
-    if ((int)hide != s_time_hidden) {
-        s_time_hidden = hide;
-        if (hide) {
+    lv_obj_t *obj = lv_event_get_target_obj(e);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t coords;
+    lv_obj_get_coords(obj, &coords);
+
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.radius = LV_RADIUS_CIRCLE;
+    dsc.bg_opa = LV_OPA_COVER;
+    dsc.border_width = 0;
+
+    int pct = s_bat_shown < 0 ? 0 : s_bat_shown;
+    int filled = (pct * 4 + 50) / 100;
+    if (pct > 0 && filled == 0) filled = 1;
+
+    lv_color_t c_on  = (pct <= 20) ? theme_c_accent() : theme_c_ink();
+    lv_color_t c_off = theme_c_border();
+
+    int32_t cy = (coords.y1 + coords.y2) / 2 - 1;
+    for (int i = 0; i < 4; i++) {
+        dsc.bg_color = (i < filled) ? c_on : c_off;
+        int32_t x = coords.x1 + i * 5;
+        lv_area_t a = {x, cy, x + 2, cy + 2};
+        lv_draw_rect(layer, &dsc, &a);
+    }
+}
+
+static void apply_palette(void)
+{
+    if (!s_bar) return;
+    lv_obj_set_style_text_color(s_time, theme_c_ink(), 0);
+    lv_obj_set_style_text_color(s_bat_pct, (s_bat_shown >= 0 && s_bat_shown <= 20) ? theme_c_accent() : theme_c_muted(), 0);
+    lv_obj_set_style_bg_color(s_ai_dot, theme_c_accent(), 0);
+    lv_obj_invalidate(s_wifi_dots);
+    lv_obj_invalidate(s_bat_gauge);
+}
+
+static void refresh_now(void)
+{
+    if (!s_bar) return;
+
+    // 1. Giờ (ẩn trên màn khóa vì màn khóa đã có đồng hồ lớn)
+    bool lock = lockscreen_is_active();
+    if (lock) {
+        if (!lv_obj_has_flag(s_time, LV_OBJ_FLAG_HIDDEN)) {
             lv_obj_add_flag(s_time, LV_OBJ_FLAG_HIDDEN);
-        } else {
+        }
+    } else {
+        if (lv_obj_has_flag(s_time, LV_OBJ_FLAG_HIDDEN)) {
             lv_obj_remove_flag(s_time, LV_OBJ_FLAG_HIDDEN);
         }
-    }
-
-    char buf[16];
-    time_t now = time(NULL);
-    struct tm tm_now;
-    localtime_r(&now, &tm_now);
-    if (tm_now.tm_year + 1900 >= 2024 && timesync_is_valid()) {
-        kit_format_time(buf, sizeof(buf), &tm_now, false);
-    } else {
-        strcpy(buf, "--:--");
-    }
-    if (strcmp(buf, s_time_str) != 0) {
-        strcpy(s_time_str, buf);
-        lv_label_set_text(s_time, s_time_str);
-    }
-}
-
-static void update_wifi(void)
-{
-    int bars = wifi_mgr_signal_bars();   // 0 nếu tắt / chưa kết nối
-    if (bars < 0) bars = 0;
-    if (bars > 3) bars = 3;
-    if (bars == s_bars_shown) {
-        return;
-    }
-    s_bars_shown = bars;
-    // Cham sang khi da ket noi; vong cung thu i sang khi song >= i+1 vach
-    lv_obj_set_style_bg_opa(s_wifi_dot, bars > 0 ? LV_OPA_COVER : WIFI_DIM, 0);
-    for (int i = 0; i < 3; i++) {
-        lv_obj_set_style_arc_opa(s_wifi_arc[i], i < bars ? LV_OPA_COVER : WIFI_DIM, LV_PART_MAIN);
-    }
-}
-
-static void update_battery(void)
-{
-    int pct = board_battery_percent();
-    int shown;
-    if (pct < 0) {
-        shown = -1;
-        s_bat_ema_x16 = -1;
-    } else {
-        if (s_bat_ema_x16 < 0) {
-            s_bat_ema_x16 = pct * 16;
+        char buf[16];
+        if (timesync_is_valid()) {
+            time_t now = time(NULL);
+            struct tm tm;
+            localtime_r(&now, &tm);
+            kit_format_time(buf, sizeof(buf), &tm, false);
         } else {
-            s_bat_ema_x16 += (pct * 16 - s_bat_ema_x16) / 8;   // α = 1/8
+            strcpy(buf, "--:--");
         }
-        shown = (s_bat_ema_x16 + 8) / 16;
-        // Trễ ±1 % để số không nhảy qua lại mỗi giây
-        if (s_bat_shown >= 0 && shown != s_bat_shown && shown - s_bat_shown < 2 && s_bat_shown - shown < 2) {
-            shown = s_bat_shown;
+        if (strcmp(buf, s_time_cache) != 0) {
+            strcpy(s_time_cache, buf);
+            lv_label_set_text(s_time, buf);
         }
     }
-    if (shown == s_bat_shown) {
-        return;
-    }
-    s_bat_shown = shown;
 
-    if (shown < 0) {
-        lv_label_set_text(s_pct, "--");
-        lv_obj_set_width(s_bat_fill, 0);
-        return;
+    // 2. Chấm AI (tự đồng bộ từ xz_get_state hoặc cờ đặt tay)
+    bool ai = s_ai_active || (xz_get_state() != XZ_ST_IDLE);
+    if (ai) {
+        lv_obj_remove_flag(s_ai_dot, LV_OBJ_FLAG_HIDDEN);
+        s_ai_blink = !s_ai_blink;
+        lv_obj_set_style_bg_opa(s_ai_dot, s_ai_blink ? LV_OPA_COVER : LV_OPA_40, 0);
+    } else {
+        lv_obj_add_flag(s_ai_dot, LV_OBJ_FLAG_HIDDEN);
     }
-    lv_label_set_text_fmt(s_pct, "%d%%", shown);
-    int w = (BAT_FILL_MAX * shown + 50) / 100;
-    if (w < 1 && shown > 0) w = 1;
-    lv_obj_set_width(s_bat_fill, w);
-    bool low = shown <= 20;
-    if (low != s_bat_low_shown) {
-        s_bat_low_shown = low;
-        lv_obj_set_style_bg_color(s_bat_fill, low ? THEME_RED : lv_color_white(), 0);
+
+    // 3. Wi-Fi 3 cột chấm
+    int bars = wifi_mgr_signal_bars();
+    if (bars != s_wifi_bars) {
+        s_wifi_bars = bars;
+        lv_obj_invalidate(s_wifi_dots);
+    }
+
+    // 4. Pin EMA
+    int raw = board_battery_percent();
+    if (raw >= 0) {
+        if (s_bat_ema < 0) s_bat_ema = raw * 8;
+        else s_bat_ema = (s_bat_ema * 7 + raw * 8) / 8;
+        int pct = (s_bat_ema + 4) / 8;
+        if (pct > 100) pct = 100;
+        if (pct != s_bat_shown) {
+            s_bat_shown = pct;
+            char b[8];
+            snprintf(b, sizeof(b), "%d%%", pct);
+            lv_label_set_text(s_bat_pct, b);
+            lv_obj_set_style_text_color(s_bat_pct, pct <= 20 ? theme_c_accent() : theme_c_muted(), 0);
+            lv_obj_invalidate(s_bat_gauge);
+        }
+    } else if (s_bat_shown != -1) {
+        s_bat_shown = -1;
+        lv_label_set_text(s_bat_pct, "--%");
+        lv_obj_invalidate(s_bat_gauge);
     }
 }
 
 static void timer_cb(lv_timer_t *t)
 {
     (void)t;
-    update_time();
-    update_wifi();
-    update_battery();
-}
-
-void statusbar_refresh(void)
-{
-    if (s_bar) {
-        timer_cb(NULL);
-    }
+    refresh_now();
 }
 
 void statusbar_init(void)
 {
-    if (s_bar) {
-        return;
-    }
-    s_bar = plain_obj(lv_layer_top());
+    if (s_bar) return;
+
+    s_bar = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(s_bar);
     lv_obj_set_size(s_bar, THEME_SCREEN_W, THEME_STATUSBAR_H);
     lv_obj_set_pos(s_bar, 0, 0);
-    lv_obj_set_style_text_color(s_bar, lv_color_white(), 0);
-    lv_obj_set_style_text_font(s_bar, &font_vi_14, 0);
+    lv_obj_remove_flag(s_bar, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 
     s_time = lv_label_create(s_bar);
+    lv_obj_set_style_text_font(s_time, &font_vi_12, 0);
+    lv_obj_align(s_time, LV_ALIGN_LEFT_MID, 10, 0);
     lv_label_set_text(s_time, "--:--");
-    strcpy(s_time_str, "--:--");
-    lv_obj_align(s_time, LV_ALIGN_LEFT_MID, 14, 0);
 
-    // Nhóm bên phải: flex hàng ngang (chỉ bố trí lại khi độ rộng text % đổi)
-    lv_obj_t *right = plain_obj(s_bar);
-    lv_obj_set_size(right, LV_SIZE_CONTENT, THEME_STATUSBAR_H);
-    lv_obj_align(right, LV_ALIGN_RIGHT_MID, -8, 0);
-    lv_obj_set_flex_flow(right, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(right, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(right, 4, 0);
+    s_ai_dot = lv_obj_create(s_bar);
+    lv_obj_remove_style_all(s_ai_dot);
+    lv_obj_set_size(s_ai_dot, 6, 6);
+    lv_obj_set_style_radius(s_ai_dot, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(s_ai_dot, LV_OPA_COVER, 0);
+    lv_obj_align(s_ai_dot, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_add_flag(s_ai_dot, LV_OBJ_FLAG_HIDDEN);
 
+    s_bat_gauge = lv_obj_create(s_bar);
+    lv_obj_remove_style_all(s_bat_gauge);
+    lv_obj_set_size(s_bat_gauge, 20, 12);
+    lv_obj_align(s_bat_gauge, LV_ALIGN_RIGHT_MID, -10, 0);
+    lv_obj_add_event_cb(s_bat_gauge, bat_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
 
-    s_xfer = lv_label_create(right);
-    lv_label_set_text(s_xfer, LV_SYMBOL_UPLOAD);
-    lv_obj_add_flag(s_xfer, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_to_index(s_xfer, 0);
+    s_bat_pct = lv_label_create(s_bar);
+    lv_obj_set_style_text_font(s_bat_pct, &font_vi_12, 0);
+    lv_obj_align_to(s_bat_pct, s_bat_gauge, LV_ALIGN_OUT_LEFT_MID, -4, 0);
+    lv_label_set_text(s_bat_pct, "--%");
 
-    // Wi-Fi gop voi do manh song: cham + 3 vong cung dong tam, vach sang/mo theo so vach song
-    lv_obj_t *wf = plain_obj(right);
-    lv_obj_set_size(wf, 17, 13);
-    lv_obj_add_flag(wf, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-    const int32_t cx = 8, cy = 12;
-    s_wifi_dot = plain_obj(wf);
-    lv_obj_set_size(s_wifi_dot, 3, 3);
-    lv_obj_set_pos(s_wifi_dot, cx - 1, cy - 2);
-    lv_obj_set_style_radius(s_wifi_dot, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(s_wifi_dot, lv_color_white(), 0);
-    lv_obj_set_style_bg_opa(s_wifi_dot, WIFI_DIM, 0);
-    static const int8_t k_r[3] = {5, 8, 11};   // ban kinh ngoai
-    for (int i = 0; i < 3; i++) {
-        lv_obj_t *a = lv_arc_create(wf);
-        lv_obj_remove_style_all(a);
-        int32_t r = k_r[i];
-        lv_obj_set_size(a, 2 * r, 2 * r);
-        lv_obj_set_pos(a, cx - r + 1, cy - r);
-        lv_arc_set_bg_angles(a, 225, 315);
-        lv_arc_set_angles(a, 225, 225);
-        lv_obj_set_style_arc_width(a, 2, LV_PART_MAIN);
-        lv_obj_set_style_arc_rounded(a, true, LV_PART_MAIN);
-        lv_obj_set_style_arc_color(a, lv_color_white(), LV_PART_MAIN);
-        lv_obj_set_style_arc_opa(a, WIFI_DIM, LV_PART_MAIN);
-        lv_obj_set_style_arc_opa(a, LV_OPA_TRANSP, LV_PART_INDICATOR);
-        lv_obj_remove_flag(a, LV_OBJ_FLAG_CLICKABLE);
-        s_wifi_arc[i] = a;
-    }
+    s_wifi_dots = lv_obj_create(s_bar);
+    lv_obj_remove_style_all(s_wifi_dots);
+    lv_obj_set_size(s_wifi_dots, 15, 13);
+    lv_obj_align_to(s_wifi_dots, s_bat_pct, LV_ALIGN_OUT_LEFT_MID, -8, 0);
+    lv_obj_add_event_cb(s_wifi_dots, wifi_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
 
-    s_pct = lv_label_create(right);
-    lv_label_set_text(s_pct, "--");
-
-    // Pin: khung 22x10 bo góc + núm 2x4 + phần đầy (anh em của khung, không lồng trong viền)
-    lv_obj_t *bat = plain_obj(right);
-    lv_obj_set_size(bat, BAT_FRAME_W + 3, BAT_FRAME_H);
-    lv_obj_t *frame = plain_obj(bat);
-    lv_obj_set_size(frame, BAT_FRAME_W, BAT_FRAME_H);
-    lv_obj_set_pos(frame, 0, 0);
-    lv_obj_set_style_radius(frame, 3, 0);
-    lv_obj_set_style_border_color(frame, lv_color_white(), 0);
-    lv_obj_set_style_border_width(frame, 1, 0);
-    lv_obj_set_style_border_opa(frame, 170, 0);
-    lv_obj_t *tip = plain_obj(bat);
-    lv_obj_set_size(tip, 2, 4);
-    lv_obj_set_pos(tip, BAT_FRAME_W + 1, (BAT_FRAME_H - 4) / 2);
-    lv_obj_set_style_radius(tip, 1, 0);
-    lv_obj_set_style_bg_color(tip, lv_color_white(), 0);
-    lv_obj_set_style_bg_opa(tip, 170, 0);
-    s_bat_fill = plain_obj(bat);
-    lv_obj_set_pos(s_bat_fill, 2, 2);
-    lv_obj_set_size(s_bat_fill, 0, BAT_FRAME_H - 4);
-    lv_obj_set_style_radius(s_bat_fill, 1, 0);
-    lv_obj_set_style_bg_color(s_bat_fill, lv_color_white(), 0);
-    lv_obj_set_style_bg_opa(s_bat_fill, LV_OPA_COVER, 0);
-
-    s_music = lv_label_create(s_bar);
-    lv_label_set_text(s_music, LV_SYMBOL_AUDIO);
-    lv_obj_align(s_music, LV_ALIGN_TOP_MID, 0, (THEME_STATUSBAR_H - 16) / 2);
-    lv_obj_add_flag(s_music, LV_OBJ_FLAG_HIDDEN);
-
-    timer_cb(NULL);
+    apply_palette();
+    theme_add_listener(apply_palette);
+    refresh_now();
     s_timer = lv_timer_create(timer_cb, 1000, NULL);
-}
-
-static void music_touch_sync(void)
-{
-    if (!s_music_touch) {
-        return;
-    }
-    if (s_bar_visible && s_music && !lv_obj_has_flag(s_music, LV_OBJ_FLAG_HIDDEN)) {
-        lv_obj_remove_flag(s_music_touch, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_obj_add_flag(s_music_touch, LV_OBJ_FLAG_HIDDEN);
-    }
-}
-
-void statusbar_set_music(int state, bool blink_dim)
-{
-    if (!s_music) {
-        return;
-    }
-    static int s_last_state = -1, s_last_dim = -1;
-    int dim = (state == 2 && blink_dim) ? 1 : 0;
-    if (state == s_last_state && dim == s_last_dim) {
-        return;   // khong ghi lai style: LVGL khong bo qua ghi cung gia tri
-    }
-    s_last_state = state;
-    s_last_dim = dim;
-    if (state == 0) {
-        lv_obj_add_flag(s_music, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_obj_remove_flag(s_music, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_style_text_opa(s_music, dim ? LV_OPA_30 : LV_OPA_COVER, 0);
-    }
-    music_touch_sync();
-}
-
-void statusbar_set_xfer(bool on, bool busy)
-{
-    if (!s_xfer) {
-        return;
-    }
-    if (!on) {
-        lv_obj_add_flag(s_xfer, LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
-    lv_obj_remove_flag(s_xfer, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_style_text_color(s_xfer, busy ? THEME_GREEN : lv_color_white(), 0);
-}
-
-bool statusbar_xfer_visible(void)
-{
-    return s_xfer && !lv_obj_has_flag(s_xfer, LV_OBJ_FLAG_HIDDEN);
-}
-
-bool statusbar_music_visible(void)
-{
-    return s_music && !lv_obj_has_flag(s_music, LV_OBJ_FLAG_HIDDEN);
-}
-
-void statusbar_music_touch_init(lv_event_cb_t cb)
-{
-    if (s_music_touch) {
-        return;
-    }
-    s_music_touch = lv_obj_create(lv_layer_top());
-    lv_obj_remove_style_all(s_music_touch);
-    lv_obj_set_size(s_music_touch, 32, 24);
-    lv_obj_align(s_music_touch, LV_ALIGN_TOP_MID, 0, 0);
-    lv_obj_remove_flag(s_music_touch, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_music_touch, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(s_music_touch, cb, LV_EVENT_PRESSED, NULL);
-    lv_obj_add_event_cb(s_music_touch, cb, LV_EVENT_PRESSING, NULL);
-    lv_obj_add_event_cb(s_music_touch, cb, LV_EVENT_RELEASED, NULL);
-    lv_obj_add_event_cb(s_music_touch, cb, LV_EVENT_PRESS_LOST, NULL);
-    music_touch_sync();
 }
 
 void statusbar_set_visible(bool v)
 {
-    if (!s_bar) {
-        return;
-    }
-    s_bar_visible = v;
-    if (v) {
-        lv_obj_remove_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_obj_add_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
-    }
-    music_touch_sync();
+    if (!s_bar) return;
+    if (v) lv_obj_remove_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
+    else   lv_obj_add_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
+}
+
+void statusbar_refresh(void)
+{
+    refresh_now();
+}
+
+void statusbar_set_ai_active(bool active)
+{
+    s_ai_active = active;
+    refresh_now();
 }

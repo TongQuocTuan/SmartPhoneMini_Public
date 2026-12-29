@@ -46,10 +46,4 @@
 #define BOARD_BAT_ADC_CHAN      ADC_CHANNEL_8
 #define BOARD_BAT_DIVIDER       2       // TODO: kiểm tra mạch chia áp thực tế
 
-// GPS NMEA qua UART1 (sys/gps.c): TX module -> GPIO14, RX module -> GPIO21, nguon 3.3V + GND
-#define BOARD_GPS_UART          UART_NUM_1
-#define BOARD_GPS_RX            14      // ESP32 nhan (noi chan TX cua module)
-#define BOARD_GPS_TX            21      // ESP32 gui (noi chan RX cua module, thuong khong dung)
-#define BOARD_GPS_BAUD          9600
-
 // Lưu ý: không dùng GPIO26–37 (flash/PSRAM octal)
